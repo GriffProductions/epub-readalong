@@ -3,7 +3,7 @@
    home-screen use. Network-first for navigations so deploys land
    immediately; cache is only the offline fallback. Book bytes are NOT
    cached here (IndexedDB owns the current book; Drive owns the library). */
-const CACHE = "epub-readalong-shell-v6";
+const CACHE = "epub-readalong-shell-v7";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", (ev) => {
@@ -22,6 +22,9 @@ self.addEventListener("fetch", (ev) => {
   if (ev.request.method !== "GET") return;
   const url = new URL(ev.request.url);
   if (url.origin !== self.location.origin) return; // Drive endpoint: network only
+  // Pre-generated chapter audio: network only, never cached here
+  // (multi-MB base64; range/blob handling belongs to the browser).
+  if (url.pathname.includes("/audio/")) return;
   ev.respondWith(
     fetch(ev.request)
       .then((res) => {

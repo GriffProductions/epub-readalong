@@ -5,8 +5,8 @@ import assert from "node:assert";
 
 const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 const core = html.split("/*CORE-START*/")[1].split("/*CORE-END*/")[0];
-const { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, ttsUrl, TTS_SOURCES } =
-  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, ttsUrl, TTS_SOURCES };")();
+const { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES } =
+  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES };")();
 
 // --- segmentation: the old bug merged a whole chapter into one utterance
 const chapter = "Down the Rabbit-Hole Alice was beginning to get very tired " +
@@ -143,7 +143,7 @@ for (const line of html.split("\n")) {
 }
 assert.ok(!html.includes("Speech not available"), "no no-speech dead end");
 assert.ok(html.includes("audio voice"), "audio-voice fallback wired");
-assert.ok(html.includes("2026-12-19e audio-chain-log"), "build marker present");
+assert.ok(html.includes("2026-12-19f pregen-aac"), "build marker present");
 assert.ok(html.includes('id="test-audio"') && html.includes('id="eventlog"'), "audio test + event log present");
 assert.ok(html.includes('<article id="page-card"'), "semantic article for Speak Screen");
 assert.equal(TTS_SOURCES.length, 3, "three-source fallback chain");
@@ -355,5 +355,81 @@ function fakeAudioFactory() {
   assert.equal(q.index, 1, "halted at failed sentence");
   assert.ok(events.some(e => e[0] === "halted" &&
     e[2] === "audio-src-not-supported"), "halt reason surfaced");
+}
+// --- pre-generated chapter audio player (same-origin AAC + timings)
+{
+  const manifest = { segments: [
+    { file: "seg00.m4a.b64", startIndex: 0, endIndex: 2,
+      duration: 9, times: [0, 3, 6] },
+    { file: "seg01.m4a.b64", startIndex: 3, endIndex: 4,
+      duration: 5, times: [0, 2.5] },
+  ]};
+  const { createAudio } = fakeAudioFactory();
+  const el = createAudio();
+  el.currentTime = 0;
+  const advances = [], events = [];
+  const loaded = [];
+  const player = new PregenPlayer({
+    audio: el, manifest,
+    loadSegment: async (seg) => { loaded.push(seg.file);
+      return "blob:" + seg.file; },
+    getRate: () => 1,
+    onAdvance: i => advances.push(i),
+    onEvent: (t, i, d) => events.push([t, i, d]),
+  });
+  player.setItems([0,1,2,3,4].map(i => ({ text: "s" + i })));
+  // Preload then tap: play() must be synchronous in the gesture.
+  await player.preload(1);
+  player.playFrom(1);
+  assert.equal(el.playCalls, 1, "pregen play() synchronous after preload");
+  // playFrom loads async when segment not ready: attach then seek.
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(el.src, "blob:seg00.m4a.b64", "segment attached");
+  assert.ok(Math.abs(el.currentTime - 3.01) < 0.001,
+    "seeked to sentence 1 timing, got " + el.currentTime);
+  el.onplaying();
+  assert.deepEqual(events[0], ["start", 1, undefined]);
+  // Highlight follows currentTime via the timing table.
+  el.currentTime = 6.2; el.ontimeupdate();
+  assert.equal(player.index, 2, "highlight advanced to sentence 2");
+  el.currentTime = 6.4; el.ontimeupdate();
+  assert.equal(advances.filter(i => i === 2).length, 1,
+    "no duplicate advance within a sentence");
+  // Pause/resume keep position on the same element.
+  player.pause();
+  assert.equal(player.state, "paused");
+  assert.equal(el.paused, true);
+  player.resume();
+  assert.equal(player.state, "playing");
+  // Chapter end chains into next segment from 'ended'.
+  el.onended();
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(player.index, 3, "chained to next chapter first sentence");
+  assert.equal(el.src, "blob:seg01.m4a.b64");
+  assert.deepEqual(loaded, ["seg00.m4a.b64", "seg01.m4a.b64"],
+    "each segment fetched once");
+  // Tap a sentence in the loaded segment: immediate seek+play.
+  const calls = el.playCalls;
+  player.playFrom(4);
+  assert.equal(el.playCalls, calls + 1, "tap-sentence plays synchronously");
+  assert.ok(Math.abs(el.currentTime - 2.51) < 0.001, "seeked to sentence 4");
+  // Book end.
+  el.onended();
+  assert.equal(player.state, "idle");
+  assert.ok(events.some(e => e[0] === "bookend"), "bookend event");
+  // Load failure halts in place with the real error.
+  const bad = new PregenPlayer({
+    audio: createAudio(), manifest,
+    loadSegment: async () => { throw new Error("seg00 HTTP 404"); },
+    onEvent: (t, i, d) => events.push([t, i, d]),
+  });
+  bad.setItems([{ text: "s0" }]);
+  bad.playFrom(0);
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(bad.state, "paused", "load failure halts, no race");
+  assert.ok(events.some(e => e[0] === "halted" &&
+    String(e[2]).includes("404")), "halt reason is the real error");
+  assert.ok(html.includes("audio/alice/"), "pregen book wired");
+  assert.ok(html.includes("book audio"), "pregen status label present");
 }
 console.log("reader core: all tests pass");

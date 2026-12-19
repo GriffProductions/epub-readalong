@@ -91,6 +91,30 @@ python -m unittest discover tests   # synthetic-EPUB test suite
 python -m http.server --directory web 8000
 ```
 
+## Pre-generated chapter audio
+
+iOS Lockdown Mode disables the Web Speech API, and per-sentence
+cross-origin TTS streaming proved unreliable there. Books with
+pre-generated audio instead ship whole-chapter AAC (Apple's native
+codec) same-origin under `web/audio/<slug>/`, with a sentence timing
+table in `manifest.json` driving highlight + auto page-turn — no
+speech API, no TTS host, no per-sentence requests. Voice: Piper
+neural `en_US-amy-medium`, synthesized locally. Audio files are
+base64 text (`.m4a.b64`) because the repo push route is UTF-8-only;
+the reader decodes each chapter to a Blob before playback.
+
+Generate for a book (needs `piper-tts` + the voice model, ffmpeg,
+node):
+
+```bash
+python3 tools/pregen_audio.py book.epub web/audio/<slug>
+```
+
+Then register the title in `PREGEN_BOOKS` in `web/index.html`.
+Books without pre-generated audio fall back to device voice /
+streaming audio voice; the **All** view + Speak Screen native path
+always works.
+
 ## Roadmap
 
 1. **Marks engine** (this repo): EPUB → utterances → marks → derived

@@ -604,13 +604,196 @@ class AudioEngine {
       this.warmers.delete(this.warmers.keys().next().value);
   }
 }
+
+// ---------- pre-generated chapter audio player ----------
+// The architecture that removes the variables: whole-chapter AAC
+// (Apple's native codec) generated ahead of time with a neural
+// voice, served same-origin from GitHub Pages, sentence timing
+// table driving highlight + page turns. No speechSynthesis (dead
+// under Lockdown), no cross-origin TTS host, no per-sentence
+// requests. Same interface as SpeechQueue so the UI swaps queues.
+// loadSegment(segment) -> Promise<url> is injected (fetch base64,
+// decode to Blob in the page; fakes in tests). Playback uses the
+// ONE persistent DOM audio element (iOS per-element unlock).
+class PregenPlayer {
+  constructor(opts) {
+    this.audio = opts.audio;
+    this.manifest = opts.manifest;
+    this.loadSegment = opts.loadSegment;
+    this.onAdvance = opts.onAdvance || (() => {});
+    this.onState = opts.onState || (() => {});
+    this.onEvent = opts.onEvent || (() => {});
+    this.onLog = opts.onLog || (() => {});
+    this.getRate = opts.getRate || (() => 1);
+    this.items = [];
+    this.index = -1;
+    this.state = "idle"; // idle | playing | paused
+    this.segIdx = -1;    // segment loaded into the element
+    this.segUrl = null;
+    this.loading = null; // {segIdx, promise}
+    this.ready = new Map(); // segIdx -> url, decoded & tap-ready
+    this.gen = 0;
+  }
+  setItems(items) { this.items = items; }
+  _setState(s) { this.state = s; this.onState(s, this.index); }
+  segmentFor(i) {
+    const segs = this.manifest.segments;
+    for (let s = 0; s < segs.length; s++)
+      if (i >= segs[s].startIndex && i <= segs[s].endIndex) return s;
+    return segs.length - 1;
+  }
+  // Fetch+decode a segment ahead of the tap so play() can run
+  // synchronously inside the gesture (iOS unlock rule).
+  preload(i) {
+    const s = this.segmentFor(i);
+    if (s === this.segIdx || (this.loading && this.loading.segIdx === s))
+      return this.loading ? this.loading.promise : Promise.resolve();
+    const promise = this.loadSegment(this.manifest.segments[s])
+      .then((url) => { this.ready.set(s, url);
+        this.onLog("pregen segment " + s + " ready"); return url; })
+      .catch((err) => {
+        this.onLog("pregen segment " + s + " load failed: " + err.message);
+        if (this.loading && this.loading.segIdx === s) this.loading = null;
+        throw err;
+      });
+    this.loading = { segIdx: s, promise };
+    return promise;
+  }
+  playFrom(index) {
+    if (!this.items.length) return;
+    const i = Math.max(0, Math.min(index, this.items.length - 1));
+    const gen = ++this.gen;
+    this.index = i;
+    this._setState("playing"); // UI flips before any audio event
+    const s = this.segmentFor(i);
+    if (s === this.segIdx && this.segUrl) {
+      this._seekAndPlay(i, gen); // synchronous: inside the tap
+    } else if (this.ready.has(s)) {
+      this._attach(s, this.ready.get(s));
+      this._seekAndPlay(i, gen); // preloaded: still synchronous
+    } else {
+      this.onLog("pregen loading segment " + s + " for sentence " + (i + 1));
+      this.preload(i).then((url) => {
+        if (gen !== this.gen || this.state !== "playing") return;
+        this._attach(s, url);
+        this._seekAndPlay(i, gen);
+      }).catch((err) => this._fail(i, gen, err.message || "load-failed"));
+    }
+  }
+  _attach(s, url) {
+    this.segIdx = s;
+    this.segUrl = url;
+    this.loading = null;
+    const a = this.audio;
+    a.onplaying = () => {
+      this.onLog("pregen playing segment " + s);
+      this.onEvent("start", this.index);
+    };
+    a.ontimeupdate = () => {
+      if (this.state !== "playing" || this.segIdx !== s) return;
+      const seg = this.manifest.segments[s];
+      const t = a.currentTime;
+      // Binary search: last sentence whose start <= t.
+      let lo = 0, hi = seg.times.length - 1, found = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (seg.times[mid] <= t) { found = mid; lo = mid + 1; }
+        else hi = mid - 1;
+      }
+      const idx = seg.startIndex + found;
+      if (idx !== this.index) {
+        this.index = idx;
+        this.onAdvance(idx);
+        // Warm the next chapter near this one's end.
+        if (found >= seg.times.length - 3 &&
+            s + 1 < this.manifest.segments.length)
+          this.preload(this.manifest.segments[s + 1].startIndex)
+            .catch(() => {});
+      }
+    };
+    a.onended = () => {
+      if (this.state !== "playing") return;
+      const next = s + 1;
+      if (next >= this.manifest.segments.length) {
+        this.index = this.items.length - 1;
+        this.onEvent("bookend", this.index);
+        this._setState("idle");
+        return;
+      }
+      // Element is unlocked; chaining into the next chapter from
+      // 'ended' is allowed on iOS.
+      this.playFrom(this.manifest.segments[next].startIndex);
+    };
+    a.onerror = () => {
+      if (this.state !== "playing") return;
+      const code = a.error && a.error.code;
+      this._fail(this.index, this.gen,
+        AUDIO_ERR[code] || ("audio-error-" + code));
+    };
+    if (a.src !== url) a.src = url;
+  }
+  _seekAndPlay(i, gen) {
+    const seg = this.manifest.segments[this.segIdx];
+    const a = this.audio;
+    try { a.playbackRate = this.getRate(); } catch {}
+    try { a.currentTime = seg.times[i - seg.startIndex] + 0.01; } catch {}
+    this.onAdvance(i);
+    const p = a.play(); // synchronous in tap / ended chain
+    if (p && p.catch) p.catch((err) => {
+      if (gen !== this.gen) return;
+      if (err && err.name === "AbortError") return;
+      this._fail(i, gen, (err && err.name) || "audio-play-failed");
+    });
+  }
+  _fail(i, gen, detail) {
+    if (gen !== this.gen) return;
+    this.index = i;
+    this.onEvent("error", i, detail);
+    this._setState("paused"); // halt in place; tap retries here
+    this.onEvent("halted", i, detail);
+  }
+  pause() {
+    if (this.state !== "playing") return;
+    this.gen++;
+    try { this.audio.pause(); } catch {}
+    this._setState("paused");
+  }
+  resume() {
+    if (this.state !== "paused") return;
+    // If the segment never attached (load failure), retry from the
+    // sentence; otherwise true resume keeps mid-sentence position.
+    if (this.segIdx !== this.segmentFor(this.index) || !this.segUrl) {
+      this.playFrom(this.index);
+      return;
+    }
+    this._setState("playing");
+    try { this.audio.playbackRate = this.getRate(); } catch {}
+    const gen = this.gen;
+    const p = this.audio.play(); // synchronous in the tap
+    if (p && p.catch) p.catch((err) => {
+      if (err && err.name === "AbortError") return;
+      this._fail(this.index, gen, (err && err.name) || "audio-play-failed");
+    });
+  }
+  stop() {
+    this.gen++;
+    try { this.audio.pause(); } catch {}
+    this._setState("idle");
+  }
+  toggle(fromIndex) {
+    if (this.state === "playing") this.pause();
+    else if (this.state === "paused") this.resume();
+    else this.playFrom(fromIndex || 0);
+  }
+  setRate(r) { try { this.audio.playbackRate = r; } catch {} }
+}
 /*CORE-END*/
 </script>
 
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-19e audio-chain-log";
+const BUILD = "2026-12-19f pregen-aac";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -807,6 +990,7 @@ async function openBook(buf, name, progress) {
   showReader();
   renderPage();
   setStatus(pages.length + " pages · " + engineName + " · tap ▶ to listen, or tap any sentence");
+  tryPregen(); // swap in pre-generated chapter audio if this book has it
   await cachePut({ id: CURRENT, title: bookTitle, name: bookName,
     bytes: buf, progress: progress || null, savedAt: Date.now() });
 }
@@ -828,7 +1012,8 @@ const speechOK = !!(synth && UtteranceCtor);
 // only (web fonts blocked), IndexedDB/wakeLock/serviceWorker/
 // localStorage all guarded with graceful fallback, no JIT-dependent
 // hot loops (parsing is one-shot), media playback unaffected.
-const engineName = speechOK ? "device voice" : "audio voice";
+let engineName = speechOK ? "device voice" : "audio voice";
+let pregenActive = false, pregenInfo = "none";
 const audioEngine = speechOK ? null : new AudioEngine({
   audio: $("tts-audio"), // persistent DOM element: iOS unlock lives here
   createAudio: () => new Audio(), // prefetch cache-warmer only, never played
@@ -879,6 +1064,7 @@ function updateDiag() {
       ? "speaking=" + synth.speaking + " pending=" + synth.pending +
         " paused=" + synth.paused
       : "n/a") + "\n" +
+    "pregen: " + pregenInfo + "\n" +
     "queue: " + (queueRef ? queueRef.state : "init") +
     " @ sentence " + ((queueRef ? queueRef.index : -1) + 1) +
     " of " + utterances.length + "\n" +
@@ -925,7 +1111,7 @@ function armWatchdog() {
   clearTimeout(watchdog);
   speechStarted = false;
   watchdogRetried = false;
-  watchdog = setTimeout(checkStarted, 1600);
+  watchdog = setTimeout(checkStarted, pregenActive ? 6000 : 1600);
 }
 function checkStarted() {
   if (queue.state !== "playing" || speechStarted) return;
@@ -935,16 +1121,18 @@ function checkStarted() {
     setStatus("Starting speech… (retrying)", "playing");
     watchdogRearmOK = false;
     try { queue.playFrom(queue.index); } finally { watchdogRearmOK = true; }
-    watchdog = setTimeout(checkStarted, 1600);
+    watchdog = setTimeout(checkStarted, pregenActive ? 6000 : 1600);
     return;
   }
   noteEvent("watchdog-no-start", queue.index);
-  setStatus(speechOK
+  setStatus(pregenActive
+    ? "No audio started — tap ⏸ then ▶; Settings → Test audio, then Copy diagnostics"
+    : speechOK
     ? "No speech started — check silent switch / volume, or tap ⏸ then ▶"
     : "No audio started — check silent switch / volume / connection, or tap ⏸ then ▶", "error");
 }
 
-const queue = new SpeechQueue({
+let queue = new SpeechQueue({
   synth: speechOK ? {
     speak: (u) => { synth.speak(u); },
     cancel: () => { try { synth.cancel(); } catch {} },
@@ -977,8 +1165,8 @@ const queue = new SpeechQueue({
         utterances.length, "playing");
     saveProgress(i);
     // Warm the next sentences' audio while this one plays (no gap).
-    if (audioEngine && utterances[i + 1]) audioEngine.prefetch(utterances[i + 1].text);
-    if (audioEngine && utterances[i + 2]) audioEngine.prefetch(utterances[i + 2].text);
+    if (audioEngine && !pregenActive && utterances[i + 1]) audioEngine.prefetch(utterances[i + 1].text);
+    if (audioEngine && !pregenActive && utterances[i + 2]) audioEngine.prefetch(utterances[i + 2].text);
   },
   onState: (state, index) => {
     const btn = $("play");
@@ -1026,6 +1214,87 @@ const queue = new SpeechQueue({
 });
 queueRef = queue;
 updateDiag();
+
+// ---------- pre-generated chapter audio (same-origin AAC) ----------
+// Books with pre-generated audio: chapter AAC + sentence timings
+// under audio/<slug>/ on this same origin. Binary ships base64
+// (.m4a.b64) because the repo push route is UTF-8-only; segments
+// decode to Blob URLs here. Highlight/page-turn sync comes from
+// the manifest timing table (PregenPlayer). Streaming/device voice
+// remains the fallback for books without pre-generated audio, and
+// the All view + Speak Screen native path is untouched.
+const PREGEN_BOOKS = {
+  "alice s adventures in wonderland": "audio/alice/",
+};
+const pregenUrls = new Map(); // segment file -> blob URL
+async function sha16(text) {
+  if (!window.crypto || !crypto.subtle) return null;
+  const buf = await crypto.subtle.digest("SHA-256",
+    new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)]
+    .map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+}
+async function tryPregen() {
+  const key = bookTitle.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const base = PREGEN_BOOKS[key];
+  pregenActive = false;
+  pregenInfo = base ? "loading " + base : "none for this book";
+  if (!base) { updateDiag(); return; }
+  try {
+    const res = await fetch(base + "manifest.json");
+    if (!res.ok) throw new Error("manifest HTTP " + res.status);
+    const manifest = await res.json();
+    if (manifest.utteranceCount !== utterances.length)
+      throw new Error("utterance count mismatch: manifest " +
+        manifest.utteranceCount + " vs reader " + utterances.length);
+    for (const [idx, hash] of Object.entries(manifest.samples || {})) {
+      const mine = await sha16(utterances[Number(idx)].text);
+      if (mine && mine !== hash)
+        throw new Error("sentence text mismatch at " + idx);
+    }
+    const speechQueue = queue;
+    const player = new PregenPlayer({
+      audio: $("tts-audio"),
+      manifest,
+      loadSegment: async (seg) => {
+        if (pregenUrls.has(seg.file)) return pregenUrls.get(seg.file);
+        const r = await fetch(base + seg.file);
+        if (!r.ok) throw new Error(seg.file + " HTTP " + r.status);
+        const b64 = (await r.text()).trim();
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const url = URL.createObjectURL(
+          new Blob([bytes], { type: "audio/mp4" }));
+        pregenUrls.set(seg.file, url);
+        logEvent("pregen fetched " + seg.file + " (" +
+          Math.round(bytes.length / 1024) + "KB AAC)");
+        return url;
+      },
+      getRate: () => parseFloat($("rate").value) || 1,
+      onAdvance: speechQueue.onAdvance,
+      onState: speechQueue.onState,
+      onEvent: speechQueue.onEvent,
+      onLog: logEvent,
+    });
+    player.setItems(utterances);
+    player.index = queue.index;
+    queue = player;
+    queueRef = player;
+    pregenActive = true;
+    engineName = "book audio";
+    window.__engine = engineName;
+    pregenInfo = base + " · " + manifest.segments.length +
+      " chapters · " + manifest.voice;
+    logEvent("pregen active: " + pregenInfo);
+    setStatus(pages.length + " pages · book audio · tap ▶ to listen");
+    player.preload(Math.max(0, player.index)).catch(() => {});
+  } catch (err) {
+    pregenInfo = "unavailable (" + err.message + ") — streaming fallback";
+    logEvent("pregen " + pregenInfo);
+  }
+  updateDiag();
+}
 // Long-session stall guard: nudge resume periodically while playing.
 setInterval(() => {
   if (synth && queue.state === "playing" && synth.paused) {
@@ -1146,7 +1415,8 @@ $("back").onclick = () => {
   window.scrollTo(0, 0);
 };
 $("rate").onchange = () => {
-  if (audioEngine) audioEngine.setRate(parseFloat($("rate").value) || 1);
+  if (queue.setRate) queue.setRate(parseFloat($("rate").value) || 1);
+  else if (audioEngine) audioEngine.setRate(parseFloat($("rate").value) || 1);
   else if (queue.state === "playing") queue.playFrom(queue.index);
 };
 function setFont(scale) {
