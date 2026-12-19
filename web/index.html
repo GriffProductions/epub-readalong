@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>epub-readalong</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a1a1a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+  body { font-family: Georgia, serif; margin: 0; padding: 1rem; line-height: 1.6; }
+  #controls, #library { font-family: system-ui, sans-serif; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
+  #library { border: 1px solid #ccc; border-radius: .5rem; padding: .6rem; }
+  #library input[type="url"] { flex: 1 1 16em; }
+  #booklist { flex-basis: 100%; margin: 0; padding-left: 1.2em; }
+  #page { max-width: 38em; margin: 0 auto; font-size: 1.15rem; }
+  .utt { border-radius: .2em; }
+  .utt.current { background: #ffe58a; }
+  button, label, input { font-size: 1rem; }
+  #status, .hint { font-family: system-ui, sans-serif; color: #555; }
+  .hint { flex-basis: 100%; margin: 0; font-size: .9rem; }
+</style>
+</head>
+<body>
+<div id="controls">
+  <input type="file" id="file" accept=".epub,application/epub+zip">
+  <button id="restore" hidden>Resume cached book</button>
+  <button id="play" disabled>▶ Read aloud</button>
+  <button id="pause" disabled>⏸ Pause</button>
+  <button id="prev" disabled>← Page</button>
+  <button id="next" disabled>Page →</button>
+  <label>Rate <input type="range" id="rate" min="0.6" max="2" step="0.1" value="1"></label>
+  <span id="status">Pick an EPUB you own, or open one from your Drive library below.</span>
+</div>
+
+<section id="library" aria-label="Drive library">
+  <strong>Drive library</strong>
+  <input type="url" id="endpoint" placeholder="Apps Script /exec URL" autocomplete="off">
+  <button id="save-endpoint">Save endpoint</button>
+  <button id="list-books">List books</button>
+  <p class="hint" id="library-hint"></p>
+  <ul id="booklist"></ul>
+</section>
+
+<main id="page"></main>
+
+<script>
+"use strict";
+/* epub-readalong web reader.
+   Architecture (decided Dec 19, 2026):
+     - Reader code: static page (GitHub Pages). No build step, no CDN.
+     - Library: EPUBs live in Google Drive, served by a thin Apps Script
+       backend (apps-script/Code.gs) — the reader page itself never runs
+       inside Apps Script's sandboxed iframe.
+     - Current book: raw EPUB bytes + title + progress mark cached in
+       IndexedDB on this device, so reopening the page resumes without
+       re-picking the file. iOS may evict the cache under storage
+       pressure; a cache miss just means pick/fetch the book again.
+   EPUB (zip) -> spine text -> utterances with locator marks -> pages
+   derived from viewport/font -> speechSynthesis queue -> page turn when
+   the spoken utterance crosses a page boundary. Zip entries are inflated
+   with the browser's DecompressionStream.
+   No DRM handling; EPUB files the user possesses only. */
+
+const $ = (id) => document.getElementById(id);
+const setStatus = (msg) => { $("status").textContent = msg; };
+
+// ---------- IndexedDB cache: current book bytes + title + progress ----------
+const DB_NAME = "epub-readalong", DB_VERSION = 1, STORE = "books", CURRENT = "current";
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    if (!("indexedDB" in window)) { reject(new Error("IndexedDB unavailable")); return; }
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idb(op, arg) {
+  const db = await openDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, op === "get" ? "readonly" : "readwrite");
+      const req = tx.objectStore(STORE)[op](arg);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+      tx.oncomplete = () => resolve(req.result);
+    });
+  } finally { db.close(); }
+}
+
+const cacheGet = () => idb("get", CURRENT).catch(() => null);   // miss/evicted -> null
+const cachePut = (record) => idb("put", record).catch(() => {}); // cache is best-effort
+const cacheClear = () => idb("delete", CURRENT).catch(() => {});
+
+// ---------- minimal zip reader (stored + deflate entries) ----------
+async function unzipEntries(buf) {
+  const view = new DataView(buf), bytes = new Uint8Array(buf);
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= 0; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("not a zip/EPUB");
+  const count = view.getUint16(eocd + 10, true);
+  let off = view.getUint32(eocd + 16, true);
+  const entries = new Map();
+  const dec = new TextDecoder();
+  for (let n = 0; n < count; n++) {
+    if (view.getUint32(off, true) !== 0x02014b50) break;
+    const method = view.getUint16(off + 10, true);
+    const compSize = view.getUint32(off + 20, true);
+    const nameLen = view.getUint16(off + 28, true);
+    const extraLen = view.getUint16(off + 30, true);
+    const commentLen = view.getUint16(off + 32, true);
+    const localOff = view.getUint32(off + 42, true);
+    const name = dec.decode(bytes.subarray(off + 46, off + 46 + nameLen));
+    const lNameLen = view.getUint16(localOff + 26, true);
+    const lExtraLen = view.getUint16(localOff + 28, true);
+    const dataStart = localOff + 30 + lNameLen + lExtraLen;
+    entries.set(name, { method, data: bytes.subarray(dataStart, dataStart + compSize) });
+    off += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+async function entryText(entries, name) {
+  const e = entries.get(name);
+  if (!e) throw new Error("missing " + name);
+  if (e.method === 0) return new TextDecoder().decode(e.data);
+  if (e.method === 8) {
+    const stream = new Blob([e.data]).stream()
+      .pipeThrough(new DecompressionStream("deflate-raw"));
+    return await new Response(stream).text();
+  }
+  throw new Error("unsupported zip method " + e.method);
+}
+
+// ---------- EPUB -> utterances with marks (mirrors the Python package) ----------
+function segment(text) {
+  const out = [], re = /[^.!?…]+[.!?…]+["'”’)\]]*\s*|[^.!?…]+$/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const t = m[0].trim();
+    if (t) out.push({ start: m.index + m[0].indexOf(t), text: t });
+    if (m.index === re.lastIndex) re.lastIndex++;
+  }
+  return out;
+}
+
+async function parseEpub(buf) {
+  const entries = await unzipEntries(buf);
+  const container = new DOMParser().parseFromString(
+    await entryText(entries, "META-INF/container.xml"), "application/xml");
+  const opfPath = container.querySelector("rootfile").getAttribute("full-path");
+  const opfDir = opfPath.includes("/") ? opfPath.slice(0, opfPath.lastIndexOf("/") + 1) : "";
+  const opf = new DOMParser().parseFromString(await entryText(entries, opfPath), "application/xml");
+  const titleEl = opf.getElementsByTagNameNS("*", "title")[0];
+  const title = titleEl ? titleEl.textContent.trim() : "";
+  const manifest = {};
+  opf.querySelectorAll("manifest item").forEach(i => manifest[i.getAttribute("id")] = i.getAttribute("href"));
+  const utterances = [];
+  let global = 0;
+  const spine = [...opf.querySelectorAll("spine itemref")];
+  for (let s = 0; s < spine.length; s++) {
+    const href = opfDir + decodeURIComponent(manifest[spine[s].getAttribute("idref")]);
+    let doc;
+    try {
+      doc = new DOMParser().parseFromString(await entryText(entries, href), "application/xhtml+xml");
+    } catch { continue; }
+    const blocks = [...doc.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li,blockquote")]
+      .filter(el => !el.querySelector("p,h1,h2,h3,h4,h5,h6,li,blockquote"));
+    const text = blocks.map(b => b.textContent.replace(/\s+/g, " ").trim())
+                       .filter(Boolean).join("\n\n");
+    for (const u of segment(text)) {
+      utterances.push({ index: utterances.length, text: u.text,
+        mark: { spine_index: s, href, char_start: u.start,
+                char_end: u.start + u.text.length,
+                global_start: global + u.start } });
+    }
+    global += text.length + 2;
+  }
+  if (!utterances.length) throw new Error("no readable text found in spine");
+  return { title, utterances };
+}
+
+// ---------- paging derived from viewport/font ----------
+function charsPerPage() {
+  const page = $("page");
+  const style = getComputedStyle(page);
+  const fontPx = parseFloat(style.fontSize);
+  const linePx = parseFloat(style.lineHeight) || fontPx * 1.6;
+  const charsPerLine = Math.max(20, Math.floor(page.clientWidth / (fontPx * 0.5)));
+  const lines = Math.max(5, Math.floor((window.innerHeight * 0.8) / linePx));
+  return charsPerLine * lines;
+}
+
+// ---------- reader state ----------
+let utterances = [], currentPage = 0, speaking = -1, playing = false;
+let speechGen = 0;   // bumped on every speakFrom/cancel; stale utterance
+                     // callbacks (onerror "canceled" from cancel()) check it
+                     // and die instead of advancing a second queue
+let wakeLock = null; // screen wake lock while reading (iOS 16.4+)
+let bookTitle = "", bookName = "", bookBytes = null;
+
+function assignPages() {
+  const cpp = charsPerPage();
+  utterances.forEach(u => u.page = Math.floor(u.mark.global_start / cpp));
+}
+function pageCount() { return utterances.length ? utterances[utterances.length - 1].page + 1 : 0; }
+
+function renderPage() {
+  const page = $("page");
+  page.innerHTML = "";
+  for (const u of utterances.filter(u => u.page === currentPage)) {
+    const span = document.createElement("span");
+    span.className = "utt" + (u.index === speaking ? " current" : "");
+    span.id = "utt-" + u.index;
+    span.textContent = u.text + " ";
+    span.onclick = () => speakFrom(u.index);
+    page.appendChild(span);
+  }
+  setStatus(`${bookTitle || bookName} · Page ${currentPage + 1} / ${pageCount()} · ${utterances.length} utterances`);
+}
+
+async function openBook(buf, name, progress) {
+  const parsed = await parseEpub(buf);
+  utterances = parsed.utterances;
+  bookTitle = parsed.title;
+  bookName = name || "";
+  bookBytes = buf;
+  assignPages();
+  speaking = -1;
+  const resumeAt = progress && Number.isInteger(progress.utterance)
+    ? Math.min(progress.utterance, utterances.length - 1) : 0;
+  currentPage = utterances[resumeAt].page;
+  for (const id of ["play", "pause", "prev", "next"]) $(id).disabled = false;
+  $("restore").hidden = true;
+  renderPage();
+  await cachePut({ id: CURRENT, title: bookTitle, name: bookName,
+                   bytes: buf, progress: progress || null, savedAt: Date.now() });
+}
+
+// ---------- TTS queue with page-turn events ----------
+async function acquireWakeLock() {
+  try {
+    if ("wakeLock" in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    }
+  } catch { /* wake lock is best-effort; speech still works */ }
+}
+function releaseWakeLock() {
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+}
+document.addEventListener("visibilitychange", () => {
+  // iOS drops the wake lock when the page is hidden; re-take it on return
+  // if speech is still running so the screen does not sleep mid-chapter.
+  if (document.visibilityState === "visible" && playing && !speechSynthesis.paused)
+    acquireWakeLock();
+});
+
+function speakFrom(index) {
+  const gen = ++speechGen;
+  speechSynthesis.cancel();
+  playing = true;
+  $("pause").textContent = "⏸ Pause";
+  acquireWakeLock();
+  const next = (i) => {
+    if (gen !== speechGen) return;               // superseded queue: stop
+    if (!playing || i >= utterances.length) {
+      playing = false; releaseWakeLock(); return;
+    }
+    const u = utterances[i];
+    speaking = i;
+    if (u.page !== currentPage) currentPage = u.page;  // <-- page turn
+    renderPage();
+    const el = $("utt-" + i);
+    if (el) el.scrollIntoView({ block: "center" });
+    const utter = new SpeechSynthesisUtterance(u.text);
+    utter.rate = parseFloat($("rate").value);
+    utter.onend = () => { if (gen === speechGen) next(i + 1); };
+    utter.onerror = (ev) => {
+      // cancel() fires onerror ("canceled"/"interrupted") on the old
+      // utterance; without the generation check that would advance a
+      // second, competing queue and sentences would double/skip.
+      if (gen !== speechGen) return;
+      if (ev.error === "canceled" || ev.error === "interrupted") return;
+      next(i + 1);
+    };
+    speechSynthesis.speak(utter);
+    saveProgress(i);
+  };
+  next(index);
+}
+
+let lastCacheSave = 0;
+function saveProgress(i, force) {
+  const progress = { utterance: i, mark: utterances[i].mark };
+  try { localStorage.setItem("readalong:progress", JSON.stringify(progress)); } catch {}
+  // The cached record carries the raw EPUB bytes, so rewriting it every
+  // sentence would churn megabytes through IndexedDB. Throttle to every
+  // ~15s of speech (and on pagehide); localStorage above is exact.
+  if (bookBytes && (force || Date.now() - lastCacheSave > 15000)) {
+    lastCacheSave = Date.now();
+    cachePut({ id: CURRENT, title: bookTitle, name: bookName,
+               bytes: bookBytes, progress, savedAt: Date.now() });
+  }
+}
+window.addEventListener("pagehide", () => { if (speaking >= 0) saveProgress(speaking, true); });
+
+// ---------- Drive library via Apps Script endpoint ----------
+const ENDPOINT_KEY = "readalong:driveEndpoint";
+const getEndpoint = () => { try { return localStorage.getItem(ENDPOINT_KEY) || ""; } catch { return ""; } };
+
+function endpointUrl(params) {
+  const url = new URL(getEndpoint());
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+  return url.toString();
+}
+
+async function fetchJson(params) {
+  const res = await fetch(endpointUrl(params), { redirect: "follow" });
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); }
+  catch {
+    throw new Error("endpoint did not return JSON (got " + res.status +
+      "). If this is a Google sign-in page, the web app's access setting " +
+      "is blocking the fetch — see docs/drive-library.md.");
+  }
+  if (!res.ok || data.error) throw new Error(data.error || ("HTTP " + res.status));
+  return data;
+}
+
+function base64ToBuffer(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+async function listBooks() {
+  if (!getEndpoint()) { updateLibraryHint(); return; }
+  $("library-hint").textContent = "Listing…";
+  try {
+    const data = await fetchJson({ action: "list" });
+    const list = $("booklist");
+    list.innerHTML = "";
+    for (const book of data.books || []) {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.textContent = book.name + (book.size ? ` (${Math.round(book.size / 1024)} KB)` : "");
+      btn.onclick = () => openFromDrive(book);
+      li.appendChild(btn);
+      list.appendChild(li);
+    }
+    $("library-hint").textContent = (data.books || []).length
+      ? "Tap a book to open it. It will be cached on this device."
+      : "No EPUBs in the Drive folder yet.";
+  } catch (err) {
+    $("library-hint").textContent = "Library error: " + err.message;
+  }
+}
+
+async function openFromDrive(book) {
+  setStatus("Fetching " + book.name + " from Drive…");
+  try {
+    const data = await fetchJson({ action: "file", id: book.id });
+    await openBook(base64ToBuffer(data.base64), data.name || book.name, null);
+  } catch (err) {
+    setStatus("Could not open from Drive: " + err.message);
+  }
+}
+
+function updateLibraryHint() {
+  $("library-hint").textContent = getEndpoint()
+    ? "Endpoint saved. List books to browse your Drive folder."
+    : "No endpoint configured — deploy apps-script/Code.gs as a web app and paste its /exec URL here (see docs/drive-library.md).";
+}
+
+// ---------- wiring ----------
+$("file").addEventListener("change", async (ev) => {
+  const file = ev.target.files[0];
+  if (!file) return;
+  setStatus("Loading…");
+  try {
+    await openBook(await file.arrayBuffer(), file.name, null);
+  } catch (err) {
+    setStatus("Could not read EPUB: " + err.message);
+  }
+});
+$("play").onclick = () =>
+  speakFrom(Math.max(0, utterances.findIndex(u => u.page === currentPage)));
+$("pause").onclick = () => {
+  if (speechSynthesis.paused) {
+    speechSynthesis.resume();
+    $("pause").textContent = "⏸ Pause";
+    acquireWakeLock();
+  } else {
+    speechSynthesis.pause();
+    $("pause").textContent = "▶ Resume";
+    releaseWakeLock();
+  }
+};
+$("prev").onclick = () => { currentPage = Math.max(0, currentPage - 1); renderPage(); };
+$("next").onclick = () => { currentPage = Math.min(pageCount() - 1, currentPage + 1); renderPage(); };
+window.addEventListener("resize", () => { if (utterances.length) { assignPages(); renderPage(); } });
+
+$("endpoint").value = getEndpoint();
+updateLibraryHint();
+$("save-endpoint").onclick = () => {
+  const value = $("endpoint").value.trim();
+  try {
+    if (value) { new URL(value); localStorage.setItem(ENDPOINT_KEY, value); }
+    else localStorage.removeItem(ENDPOINT_KEY);
+  } catch {
+    $("library-hint").textContent = "That is not a valid URL.";
+    return;
+  }
+  updateLibraryHint();
+};
+$("list-books").onclick = listBooks;
+
+// PWA: installable to the home screen, reader shell cached for offline.
+// Network-first in sw.js so a new deploy is never masked by a stale shell.
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
+// Offer the cached book on load; eviction/miss just leaves the picker.
+(async () => {
+  const cached = await cacheGet();
+  if (cached && cached.bytes) {
+    const btn = $("restore");
+    btn.textContent = "Resume cached: " + (cached.title || cached.name || "book");
+    btn.hidden = false;
+    btn.onclick = async () => {
+      try {
+        // localStorage progress is written every sentence; the IndexedDB
+        // copy is throttled. Take whichever is further along.
+        let progress = cached.progress;
+        try {
+          const local = JSON.parse(localStorage.getItem("readalong:progress") || "null");
+          if (local && (!progress || local.utterance > progress.utterance)) progress = local;
+        } catch {}
+        await openBook(cached.bytes, cached.name, progress);
+      } catch (err) {
+        await cacheClear();
+        btn.hidden = true;
+        setStatus("Cached book was unreadable and has been cleared — pick or fetch it again.");
+      }
+    };
+  }
+})();
+</script>
+</body>
+</html>

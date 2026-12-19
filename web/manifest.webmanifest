@@ -1,0 +1,13 @@
+{
+  "name": "epub-readalong",
+  "short_name": "readalong",
+  "description": "EPUB read-aloud with automatic page turns from stable locator marks.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1a1a1a",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
