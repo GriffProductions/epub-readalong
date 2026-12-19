@@ -174,6 +174,11 @@ body.reading header{display:none}
 </main>
 
 <div id="player">
+<!-- ONE persistent audio element for every utterance: iOS unlocks
+     playback per-element inside a user gesture; a fresh/detached
+     Audio() per sentence never inherits that unlock and play()
+     rejects with NotAllowedError. Never recreate or swap this. -->
+<audio id="tts-audio" preload="auto" playsinline hidden></audio>
 <div id="player-status" class="hidden"><span class="dot"></span><span id="player-status-text"></span></div>
 <div class="inner">
   <div id="font-wrap">
@@ -299,6 +304,7 @@ class SpeechQueue {
     this.index = -1;
     this.state = "idle"; // idle | playing | paused
     this.gen = 0;
+    this.consecutiveErrors = 0;
   }
   setItems(items) { this.items = items; }
   _setState(s) { this.state = s; this.onState(s, this.index); }
@@ -309,6 +315,7 @@ class SpeechQueue {
     // Cancel only if busy: an idle cancel is needless, and on iOS a
     // cancel immediately before speak can eat the new utterance.
     if (this.synth.isBusy && this.synth.isBusy()) this.synth.cancel();
+    this.consecutiveErrors = 0;
     this.index = i;
     this._setState("playing"); // UI flips to Pause before any speech event
     this._speak(i, gen);       // synchronous: still inside the tap gesture
@@ -324,9 +331,14 @@ class SpeechQueue {
     this.index = i;
     this.onAdvance(i);
     const u = this.makeUtterance(this.items[i].text);
-    u.onstart = () => { if (gen === this.gen) this.onEvent("start", i); };
+    u.onstart = () => {
+      if (gen !== this.gen) return;
+      this.consecutiveErrors = 0;
+      this.onEvent("start", i);
+    };
     u.onend = () => {
       if (gen !== this.gen || this.state !== "playing") return;
+      this.consecutiveErrors = 0;
       this.onEvent("end", i);
       this._speak(i + 1, gen);
     };
@@ -335,6 +347,20 @@ class SpeechQueue {
       const e = ev && ev.error;
       if (e === "canceled" || e === "interrupted") return;
       this.onEvent("error", i, e || "unknown");
+      // NEVER race through the book on errors (2026-12-19: every
+      // play() rejected NotAllowedError and skip-advance burned
+      // 150 sentences in 30s). NotAllowedError = autoplay unlock
+      // missing; only a fresh tap can fix it, so halt in place.
+      // Any other error may skip ONE sentence; a second consecutive
+      // error halts at that sentence. Halt = paused at the failed
+      // sentence, so tap ▶ retries exactly there, in a gesture.
+      if (e === "NotAllowedError" || this.consecutiveErrors >= 1) {
+        this.index = i;
+        this._setState("paused");
+        this.onEvent("halted", i, e || "unknown");
+        return;
+      }
+      this.consecutiveErrors++;
       this.delay(() => { if (gen === this.gen && this.state === "playing") this._speak(i + 1, gen); }, 120);
     };
     this.synth.speak(u);
@@ -380,7 +406,19 @@ class SpeechQueue {
 // which our <=200-char utterances already satisfy; longer text is
 // sub-split defensively. Same interface as the synth adapter
 // ({speak,cancel,isBusy}) plus true pause/resume and prefetch.
-// createAudio is injected so node tests can drive a fake element.
+//
+// CRITICAL iOS unlock rule (learned 2026-12-19, NotAllowedError on
+// every sentence): playback unlock is PER-ELEMENT and granted only
+// when play() runs inside a user gesture on THAT element. A fresh
+// detached new Audio() per sentence — or swapping in a prefetched
+// element — is never unlocked, so every play() rejects. Therefore
+// opts.audio is ONE persistent <audio> element in the DOM, reused
+// for every utterance forever: tap handler sets its src and calls
+// play() synchronously; later sentences change src + play() from
+// the 'ended' handler, which iOS allows on an unlocked element.
+// Prefetch only warms the HTTP cache via a throwaway element that
+// is NEVER played. createAudio (prefetch warmer) is injected so
+// node tests can drive fakes; opts.audio is the persistent element.
 function ttsUrl(text) {
   return "https://translate.google.com/translate_tts?ie=UTF-8&q=" +
     encodeURIComponent(text) + "&tl=en&client=tw-ob";
@@ -389,11 +427,11 @@ const AUDIO_ERR = { 1: "audio-aborted", 2: "audio-network",
   3: "audio-decode", 4: "audio-src-not-supported" };
 class AudioEngine {
   constructor(opts) {
-    this.createAudio = opts.createAudio;
+    this.createAudio = opts.createAudio; // prefetch warmer ONLY
     this.urlFor = opts.urlFor || ttsUrl;
     this.getRate = opts.getRate || (() => 1);
-    this.audio = null;      // the one playing element, reused
-    this.prefetched = null; // {url, audio} warming the next sentence
+    this.audio = opts.audio; // THE persistent DOM element; never swapped
+    this.prefetched = null;  // {url, audio} cache-warmer, never played
     this.current = null;    // utterance object being spoken
     this.parts = [];        // sub-parts when text > 200 chars
     this.gen = 0;
@@ -414,14 +452,11 @@ class AudioEngine {
     const text = this.parts.shift();
     if (text === undefined) { const u = this.current; this.current = null; u.onend && u.onend(); return; }
     const url = this.urlFor(text);
-    // Reuse the prefetched element when it matches: its bytes are
-    // already loading, so the sentence starts without a gap.
-    let a;
-    if (this.prefetched && this.prefetched.url === url) {
-      a = this.prefetched.audio; this.prefetched = null;
-    } else a = this.createAudio();
-    if (this.audio && this.audio !== a) { try { this.audio.pause(); } catch {} }
-    this.audio = a;
+    // Always the persistent element (see unlock rule above). A
+    // matching prefetch only means the bytes may be HTTP-cached;
+    // the warmer element itself is discarded, never played.
+    if (this.prefetched && this.prefetched.url === url) this.prefetched = null;
+    const a = this.audio;
     a.preload = "auto";
     try { a.playbackRate = this.getRate(); } catch {}
     a.onplaying = () => {
@@ -433,25 +468,34 @@ class AudioEngine {
     a.onerror = () => {
       if (gen !== this.gen || !this.current) return;
       const code = a.error && a.error.code;
-      const u = this.current; this.current = null;
+      // Keep this.current: if the queue halts (2nd consecutive
+      // error), resume() retries this same src/utterance in place.
+      // If the queue skips, speak() replaces current wholesale.
+      const u = this.current;
       u.onerror && u.onerror({ error: AUDIO_ERR[code] || ("audio-error-" + code) });
     };
     if (a.src !== url) a.src = url;
     // Synchronous play() inside the tap gesture (iOS rule, same as
-    // speech). A rejected promise (autoplay policy, network) is a
-    // real error and must surface, not vanish.
+    // speech). No await/load()/promise chain before this call. A
+    // rejected promise (autoplay policy, network) is a real error
+    // and must surface, not vanish.
     const p = a.play();
     if (p && p.catch) p.catch((err) => {
       if (gen !== this.gen || !this.current) return;
       if (err && err.name === "AbortError") return; // pause/src swap
-      const u = this.current; this.current = null;
+      // Keep this.current on NotAllowedError too: queue halts
+      // paused at this sentence; the next tap's resume() replays
+      // this element/src inside a real gesture, which unlocks it.
+      const u = this.current;
       u.onerror && u.onerror({ error: (err && err.name) || "audio-play-failed" });
     });
   }
   pause() { if (this.audio) { try { this.audio.pause(); } catch {} } }
   resume() {
-    if (!this.audio) return;
+    if (!this.audio || !this.audio.src) return;
     try { this.audio.playbackRate = this.getRate(); } catch {}
+    // Retrying after a load error: reload the same src first.
+    if (this.audio.error) { try { this.audio.load(); } catch {} }
     const p = this.audio.play(); // synchronous, inside the tap
     if (p && p.catch) p.catch((err) => {
       if (err && err.name === "AbortError") return;
@@ -467,6 +511,8 @@ class AudioEngine {
   }
   setRate(r) { if (this.audio) { try { this.audio.playbackRate = r; } catch {} } }
   prefetch(text) {
+    // Cache-warming ONLY. This element is never played: playing a
+    // swapped-in element loses the iOS gesture unlock (see above).
     if (!text) return;
     const url = this.urlFor(splitLong(text, 190)[0]);
     if (this.prefetched && this.prefetched.url === url) return;
@@ -482,7 +528,7 @@ class AudioEngine {
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-19c audio-voice";
+const BUILD = "2026-12-19d audio-unlock";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -697,7 +743,8 @@ const speechOK = !!(synth && UtteranceCtor);
 // hot loops (parsing is one-shot), media playback unaffected.
 const engineName = speechOK ? "device voice" : "audio voice";
 const audioEngine = speechOK ? null : new AudioEngine({
-  createAudio: () => new Audio(),
+  audio: $("tts-audio"), // persistent DOM element: iOS unlock lives here
+  createAudio: () => new Audio(), // prefetch cache-warmer only, never played
   getRate: () => parseFloat($("rate").value) || 1,
 });
 window.__speechOK = true; // read-aloud always available now
@@ -853,6 +900,13 @@ const queue = new SpeechQueue({
         utterances.length, "playing");
     } else if (type === "error") {
       setStatus("Speech error: " + detail + " (sentence " + (index + 1) + ")", "error");
+    } else if (type === "halted") {
+      // Playback stopped in place; position kept at the failed
+      // sentence. Tap ▶ retries there, inside a fresh gesture.
+      setStatus(detail === "NotAllowedError"
+        ? "Audio blocked — tap ▶ again (sentence " + (index + 1) + ")"
+        : "Stopped: " + detail + " — tap ▶ to retry (sentence " + (index + 1) + ")",
+        "error");
     } else if (type === "bookend") {
       setStatus("Finished the book");
     }

@@ -143,7 +143,9 @@ for (const line of html.split("\n")) {
 }
 assert.ok(!html.includes("Speech not available"), "no no-speech dead end");
 assert.ok(html.includes("audio voice"), "audio-voice fallback wired");
-assert.ok(html.includes("2026-12-19c audio-voice"), "build marker present");
+assert.ok(html.includes("2026-12-19d audio-unlock"), "build marker present");
+assert.ok(html.includes('<audio id="tts-audio"'),
+  "persistent DOM audio element present (iOS unlock lives there)");
 // Stripped chrome: no hints/taglines/counts restating the visible.
 for (const gone of ["Open a book, then tap", "your books,", "Your shelf",
                     "on your shelf", "tap to open", "Tap to open"])
@@ -158,16 +160,22 @@ function fakeAudioFactory() {
   const made = [];
   const createAudio = () => {
     const a = { src: "", paused: true, ended: false, preload: "",
-      playbackRate: 1, error: null, playCalls: 0,
-      play() { a.playCalls++; a.paused = false; return Promise.resolve(); },
-      pause() { a.paused = true; } };
+      playbackRate: 1, error: null, playCalls: 0, loadCalls: 0,
+      rejectWith: null, // set to an Error to make play() reject
+      play() { a.playCalls++;
+        if (a.rejectWith) return Promise.reject(a.rejectWith);
+        a.paused = false; return Promise.resolve(); },
+      pause() { a.paused = true; },
+      load() { a.loadCalls++; a.error = null; } };
     made.push(a); return a;
   };
   return { createAudio, made };
 }
 {
   const { createAudio, made } = fakeAudioFactory();
-  const engine = new AudioEngine({ createAudio, getRate: () => 1.2 });
+  const persistent = createAudio(); // stands in for the DOM element
+  const engine = new AudioEngine({ audio: persistent, createAudio,
+    getRate: () => 1.2 });
   const events = [];
   const q = new SpeechQueue({
     synth: engine,
@@ -181,8 +189,8 @@ function fakeAudioFactory() {
   });
   q.setItems([{ text: "s0" }, { text: "s1" }, { text: "s2" }]);
   q.playFrom(0);
-  assert.equal(made.length >= 1, true);
   const first = engine.audio;
+  assert.equal(first, persistent, "plays on the persistent element");
   assert.equal(first.playCalls, 1, "audio play() synchronous in tap");
   assert.ok(first.src.includes("q=s0"), "src is TTS url for sentence");
   assert.equal(first.playbackRate, 1.2, "rate applied");
@@ -197,10 +205,15 @@ function fakeAudioFactory() {
   assert.equal(first.playCalls, 2, "resume play() synchronous, same element");
   assert.equal(engine.audio, first, "resume keeps element/position");
   first.onplaying(); // watchdog gets its start event on resume too
-  first.onended();   // advance; prefetched element reused for s1
+  first.onended();   // advance to s1 on the SAME persistent element
   assert.equal(q.index, 1);
+  assert.equal(engine.audio, persistent,
+    "element never swapped (prefetch swap loses iOS unlock)");
   assert.ok(engine.audio.src.includes("q=s1"), "chained to next sentence");
-  assert.ok(made.some(a => a.src.includes("q=s2")), "next-next prefetched");
+  assert.ok(made.some(a => a !== persistent && a.src.includes("q=s2")),
+    "next-next prefetched on a warmer element");
+  assert.ok(made.filter(a => a !== persistent)
+    .every(a => a.playCalls === 0), "warmer elements are never played");
   // error surfaces with a real name and queue skips ahead
   engine.audio.error = { code: 2 };
   engine.audio.onerror();
@@ -212,9 +225,72 @@ function fakeAudioFactory() {
   assert.ok(events.some(e => e[0] === "bookend"), "bookend via audio");
 }
 {
+  // NotAllowedError halts IN PLACE: no skip-advance, position kept,
+  // tap-resume retries the same sentence on the same element.
+  const { createAudio } = fakeAudioFactory();
+  const persistent = createAudio();
+  const blocked = new Error("blocked"); blocked.name = "NotAllowedError";
+  persistent.rejectWith = blocked;
+  const engine = new AudioEngine({ audio: persistent, createAudio });
+  const events = [];
+  const q = new SpeechQueue({
+    synth: engine,
+    pauseImpl: () => engine.pause(),
+    resumeImpl: () => engine.resume(),
+    makeUtterance: text => ({ text }),
+    delay: fn => fn(),
+    onEvent: (t, i, d) => events.push([t, i, d]),
+  });
+  q.setItems([{ text: "s0" }, { text: "s1" }, { text: "s2" }]);
+  q.playFrom(0);
+  await new Promise(r => setTimeout(r, 0)); // rejection lands
+  assert.equal(q.state, "paused", "NotAllowedError halts playback");
+  assert.equal(q.index, 0, "position kept at failed sentence, no race");
+  assert.ok(events.some(e => e[0] === "halted" && e[2] === "NotAllowedError"),
+    "halt surfaced for status line");
+  persistent.rejectWith = null; // fresh tap unlocks the element
+  q.resume();
+  assert.equal(q.state, "playing");
+  assert.equal(engine.audio, persistent, "retry on same element");
+  assert.ok(persistent.src.includes("q=s0"), "retry same sentence");
+  persistent.onplaying();
+  persistent.onended();
+  assert.equal(q.index, 1, "advances normally after successful retry");
+}
+{
+  // Two consecutive errors halt; a single error skips exactly once.
+  const { createAudio } = fakeAudioFactory();
+  const persistent = createAudio();
+  const engine = new AudioEngine({ audio: persistent, createAudio });
+  const q = new SpeechQueue({
+    synth: engine,
+    pauseImpl: () => engine.pause(),
+    resumeImpl: () => engine.resume(),
+    makeUtterance: text => ({ text }),
+    delay: fn => fn(),
+  });
+  q.setItems([{ text: "s0" }, { text: "s1" }, { text: "s2" }, { text: "s3" }]);
+  q.playFrom(0);
+  persistent.error = { code: 2 }; persistent.onerror();
+  assert.equal(q.index, 1, "single error skips one sentence");
+  assert.equal(q.state, "playing");
+  persistent.error = { code: 2 }; persistent.onerror();
+  assert.equal(q.state, "paused", "second consecutive error halts");
+  assert.equal(q.index, 1, "halted at the failed sentence, no race");
+  q.resume(); // retries s1; error cleared via load()
+  assert.equal(q.state, "playing");
+  assert.ok(persistent.src.includes("q=s1"), "resume retries failed sentence");
+  persistent.onplaying(); // success resets the error counter
+  persistent.onended();
+  assert.equal(q.index, 2);
+  persistent.error = { code: 2 }; persistent.onerror();
+  assert.equal(q.index, 3, "after a success, one skip is allowed again");
+  assert.equal(q.state, "playing");
+}
+{
   // >200 chars sub-splits into sequential parts, one onend at the end
   const { createAudio } = fakeAudioFactory();
-  const engine = new AudioEngine({ createAudio });
+  const engine = new AudioEngine({ audio: createAudio(), createAudio });
   let ends = 0;
   engine.speak({ text: "word ".repeat(80).trim(),
     onstart: () => {}, onend: () => ends++, onerror: () => {} });
