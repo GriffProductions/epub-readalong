@@ -3,8 +3,8 @@
    home-screen use. Network-first for navigations so deploys land
    immediately; cache is only the offline fallback. Book bytes are NOT
    cached here (IndexedDB owns the current book; Drive owns the library). */
-const CACHE = "epub-readalong-shell-v5";
-const SHELL = ["./", "index.html", "manifest.webmanifest", "icon.svg"];
+const CACHE = "epub-readalong-shell-v6";
+const SHELL = ["./", "index.html", "manifest.webmanifest", "icon.svg", "test.wav", "test.m4a", "test.mp3"];
 
 self.addEventListener("install", (ev) => {
   ev.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

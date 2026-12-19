@@ -5,8 +5,8 @@ import assert from "node:assert";
 
 const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 const core = html.split("/*CORE-START*/")[1].split("/*CORE-END*/")[0];
-const { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, ttsUrl } =
-  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, ttsUrl };")();
+const { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, ttsUrl, TTS_SOURCES } =
+  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, ttsUrl, TTS_SOURCES };")();
 
 // --- segmentation: the old bug merged a whole chapter into one utterance
 const chapter = "Down the Rabbit-Hole Alice was beginning to get very tired " +
@@ -143,7 +143,10 @@ for (const line of html.split("\n")) {
 }
 assert.ok(!html.includes("Speech not available"), "no no-speech dead end");
 assert.ok(html.includes("audio voice"), "audio-voice fallback wired");
-assert.ok(html.includes("2026-12-19d audio-unlock"), "build marker present");
+assert.ok(html.includes("2026-12-19e audio-chain-log"), "build marker present");
+assert.ok(html.includes('id="test-audio"') && html.includes('id="eventlog"'), "audio test + event log present");
+assert.ok(html.includes('<article id="page-card"'), "semantic article for Speak Screen");
+assert.equal(TTS_SOURCES.length, 3, "three-source fallback chain");
 assert.ok(html.includes('<audio id="tts-audio"'),
   "persistent DOM audio element present (iOS unlock lives there)");
 // Stripped chrome: no hints/taglines/counts restating the visible.
@@ -214,9 +217,16 @@ function fakeAudioFactory() {
     "next-next prefetched on a warmer element");
   assert.ok(made.filter(a => a !== persistent)
     .every(a => a.playCalls === 0), "warmer elements are never played");
-  // error surfaces with a real name and queue skips ahead
-  engine.audio.error = { code: 2 };
-  engine.audio.onerror();
+  // load error falls back through every source (same sentence)
+  // before surfacing; then error name forwards and queue skips
+  engine.audio.error = { code: 2 }; engine.audio.onerror();
+  assert.ok(engine.audio.src.includes("fanyi.baidu.com"),
+    "fallback to baidu host, same sentence");
+  assert.equal(q.index, 1, "no skip while fallback remains");
+  engine.audio.error = { code: 2 }; engine.audio.onerror();
+  assert.ok(engine.audio.src.includes("translate.googleapis.com"),
+    "fallback to googleapis host");
+  engine.audio.error = { code: 2 }; engine.audio.onerror();
   assert.ok(events.some(e => e[0] === "error" && e[2] === "audio-network"),
     "audio error name forwarded");
   assert.equal(q.index, 2, "skipped to next sentence after error");
@@ -270,11 +280,16 @@ function fakeAudioFactory() {
     delay: fn => fn(),
   });
   q.setItems([{ text: "s0" }, { text: "s1" }, { text: "s2" }, { text: "s3" }]);
+  const failAllSources = () => {
+    for (let k = 0; k < TTS_SOURCES.length; k++) {
+      persistent.error = { code: 2 }; persistent.onerror();
+    }
+  };
   q.playFrom(0);
-  persistent.error = { code: 2 }; persistent.onerror();
+  failAllSources();
   assert.equal(q.index, 1, "single error skips one sentence");
   assert.equal(q.state, "playing");
-  persistent.error = { code: 2 }; persistent.onerror();
+  failAllSources();
   assert.equal(q.state, "paused", "second consecutive error halts");
   assert.equal(q.index, 1, "halted at the failed sentence, no race");
   q.resume(); // retries s1; error cleared via load()
@@ -283,7 +298,7 @@ function fakeAudioFactory() {
   persistent.onplaying(); // success resets the error counter
   persistent.onended();
   assert.equal(q.index, 2);
-  persistent.error = { code: 2 }; persistent.onerror();
+  failAllSources();
   assert.equal(q.index, 3, "after a success, one skip is allowed again");
   assert.equal(q.state, "playing");
 }
@@ -306,4 +321,39 @@ function fakeAudioFactory() {
   assert.equal(ends, 1, "no onend after cancel");
 }
 
+{
+  // Fallback success is remembered: next sentence starts on the
+  // working source; src-not-supported after all sources halts.
+  const { createAudio } = fakeAudioFactory();
+  const persistent = createAudio();
+  const logs = [];
+  const engine = new AudioEngine({ audio: persistent, createAudio,
+    onLog: m => logs.push(m) });
+  const events = [];
+  const q = new SpeechQueue({
+    synth: engine,
+    pauseImpl: () => engine.pause(),
+    resumeImpl: () => engine.resume(),
+    makeUtterance: text => ({ text }),
+    delay: fn => fn(),
+    onEvent: (t, i, d) => events.push([t, i, d]),
+  });
+  q.setItems([{ text: "s0" }, { text: "s1" }]);
+  q.playFrom(0);
+  persistent.error = { code: 4 }; persistent.onerror(); // google fails
+  assert.ok(persistent.src.includes("fanyi.baidu.com"), "code 4 -> next source");
+  persistent.onplaying(); // baidu works
+  persistent.onended();
+  assert.ok(persistent.src.includes("fanyi.baidu.com"),
+    "working source remembered for next sentence");
+  assert.ok(logs.some(m => m.includes("fallback")), "fallback logged");
+  // Now every source returns src-not-supported: halt in place.
+  for (let k = 0; k < TTS_SOURCES.length; k++) {
+    persistent.error = { code: 4 }; persistent.onerror();
+  }
+  assert.equal(q.state, "paused", "src-not-supported halts, no skip");
+  assert.equal(q.index, 1, "halted at failed sentence");
+  assert.ok(events.some(e => e[0] === "halted" &&
+    e[2] === "audio-src-not-supported"), "halt reason surfaced");
+}
 console.log("reader core: all tests pass");

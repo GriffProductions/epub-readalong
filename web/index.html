@@ -116,7 +116,7 @@ body.reading header{display:none}
   animation:ring 1.4s ease-in-out infinite}
 @keyframes ring{0%,100%{box-shadow:inset 0 3px 10px rgba(0,0,0,.28),0 0 0 0 rgba(46,158,79,.45)}
   50%{box-shadow:inset 0 3px 10px rgba(0,0,0,.28),0 0 0 7px rgba(46,158,79,0)}}
-#diag{white-space:pre-wrap;word-break:break-word;font-size:.82rem;
+#diag,#eventlog{white-space:pre-wrap;word-break:break-word;font-size:.82rem;
   background:var(--surface);border:1px solid var(--line);border-radius:12px;
   padding:12px;margin-top:10px;color:var(--ink)}
 .pbtn{width:48px;height:48px;border-radius:50%;flex:0 0 auto;
@@ -152,7 +152,12 @@ body.reading header{display:none}
           <input type="file" id="file" accept=".epub,application/epub+zip">
         </label>
       </div>
+      <div class="row">
+        <button id="test-audio">Test audio</button>
+        <button id="copy-diag">Copy diagnostics</button>
+      </div>
       <div id="diag">diagnostics loading…</div>
+      <pre id="eventlog" aria-label="Event log"></pre>
     </details>
   </section>
 
@@ -160,20 +165,21 @@ body.reading header{display:none}
     <button id="back">‹ Shelf</button>
     <h2 id="book-title"></h2>
     <p id="book-author"></p>
-    <div id="page-card">
-      <p id="chapter"></p>
+    <article id="page-card" aria-label="Book text">
+      <p id="chapter" aria-hidden="true"></p>
       <div id="page"></div>
-    </div>
+    </article>
     <div id="progresswrap"><div id="progress"></div></div>
     <div id="pagebar">
       <button id="prev-page">‹ Prev</button>
       <div id="page-label"></div>
       <button id="next-page">Next ›</button>
+      <button id="mode-toggle" aria-label="Toggle continuous scroll view">All</button>
     </div>
   </section>
 </main>
 
-<div id="player">
+<div id="player" aria-hidden="true">
 <!-- ONE persistent audio element for every utterance: iOS unlocks
      playback per-element inside a user gesture; a fresh/detached
      Audio() per sentence never inherits that unlock and play()
@@ -354,7 +360,8 @@ class SpeechQueue {
       // Any other error may skip ONE sentence; a second consecutive
       // error halts at that sentence. Halt = paused at the failed
       // sentence, so tap ▶ retries exactly there, in a gesture.
-      if (e === "NotAllowedError" || this.consecutiveErrors >= 1) {
+      if (e === "NotAllowedError" || e === "audio-src-not-supported" ||
+          this.consecutiveErrors >= 1) {
         this.index = i;
         this._setState("paused");
         this.onEvent("halted", i, e || "unknown");
@@ -423,12 +430,36 @@ function ttsUrl(text) {
   return "https://translate.google.com/translate_tts?ie=UTF-8&q=" +
     encodeURIComponent(text) + "&tl=en&client=tw-ob";
 }
+// Quality-first source chain, all verified 2026-12-19 returning
+// audio/mpeg for a test sentence: Google Translate (primary, best
+// voice) -> Baidu (different org/host, lower bitrate rescue) ->
+// Google APIs host. A source is only abandoned on load failure
+// (MEDIA_ERR_SRC_NOT_SUPPORTED=4 / NETWORK=2 / NotSupportedError),
+// e.g. a host blocked on-device; the working source is remembered
+// so later sentences don't re-pay the failure. NOTE: every source
+// is MP3 — if Lockdown Mode's media restrictions reject the MP3
+// codec itself, no host change fixes that; the Settings audio test
+// (same-origin wav/m4a/mp3) distinguishes codec vs host.
+const TTS_SOURCES = [
+  { name: "google-translate", urlFor: ttsUrl },
+  { name: "baidu", urlFor: (text) =>
+      "https://fanyi.baidu.com/gettts?lan=en&text=" +
+      encodeURIComponent(text) + "&spd=3&source=web" },
+  { name: "googleapis", urlFor: (text) =>
+      "https://translate.googleapis.com/translate_tts?ie=UTF-8&q=" +
+      encodeURIComponent(text) + "&tl=en&client=tw-ob" },
+];
 const AUDIO_ERR = { 1: "audio-aborted", 2: "audio-network",
   3: "audio-decode", 4: "audio-src-not-supported" };
 class AudioEngine {
   constructor(opts) {
     this.createAudio = opts.createAudio; // prefetch warmer ONLY
-    this.urlFor = opts.urlFor || ttsUrl;
+    this.sources = opts.sources || TTS_SOURCES;
+    this.onLog = opts.onLog || (() => {});
+    this.preferred = 0;     // index of last source that actually played
+    this.sourceTried = 0;   // sources attempted for the current part
+    this.partText = null;   // current sub-part (kept across fallbacks)
+    this.failed = false;    // surfaced an error; resume retries chain
     this.getRate = opts.getRate || (() => 1);
     this.audio = opts.audio; // THE persistent DOM element; never swapped
     this.prefetched = null;  // {url, audio} cache-warmer, never played
@@ -444,14 +475,35 @@ class AudioEngine {
     const gen = ++this.gen;
     this.current = u;
     this.started = false;
+    this.failed = false;
+    this.partText = null;
+    this.sourceTried = 0;
     this.parts = splitLong(u.text, 190);
     this._playPart(gen);
   }
+  _source() {
+    return this.sources[(this.preferred + this.sourceTried) % this.sources.length];
+  }
+  _tryNextSource(gen, why) {
+    if (this.sourceTried >= this.sources.length - 1) return false;
+    this.onLog("audio fallback: " + this._source().name + " failed (" +
+      why + "), trying next source");
+    this.sourceTried++;
+    this._playPart(gen);
+    return true;
+  }
   _playPart(gen) {
     if (gen !== this.gen || !this.current) return;
-    const text = this.parts.shift();
-    if (text === undefined) { const u = this.current; this.current = null; u.onend && u.onend(); return; }
-    const url = this.urlFor(text);
+    if (this.partText === null) {
+      const text = this.parts.shift();
+      if (text === undefined) { const u = this.current; this.current = null; u.onend && u.onend(); return; }
+      this.partText = text;
+      this.sourceTried = 0;
+    }
+    const source = this._source();
+    const url = source.urlFor(this.partText);
+    this.onLog("audio play: source=" + source.name + " host=" +
+      url.split("/")[2] + " chars=" + this.partText.length);
     // Always the persistent element (see unlock rule above). A
     // matching prefetch only means the bytes may be HTTP-cached;
     // the warmer element itself is discarded, never played.
@@ -461,16 +513,26 @@ class AudioEngine {
     try { a.playbackRate = this.getRate(); } catch {}
     a.onplaying = () => {
       if (gen !== this.gen) return;
+      this.preferred = (this.preferred + this.sourceTried) % this.sources.length;
+      this.onLog("audio playing: source=" + source.name);
       if (!this.started) { this.started = true; this.current && this.current.onstart && this.current.onstart(); }
       else if (this.current && this.current.onstart) this.current.onstart(); // resume
     };
-    a.onended = () => { if (gen === this.gen) this._playPart(gen); };
+    a.onended = () => {
+      if (gen !== this.gen) return;
+      this.partText = null;
+      this._playPart(gen);
+    };
     a.onerror = () => {
       if (gen !== this.gen || !this.current) return;
       const code = a.error && a.error.code;
-      // Keep this.current: if the queue halts (2nd consecutive
-      // error), resume() retries this same src/utterance in place.
-      // If the queue skips, speak() replaces current wholesale.
+      this.onLog("audio error: source=" + source.name + " code=" + code +
+        " (" + (AUDIO_ERR[code] || "unknown") + ")");
+      // Host/codec load failure: same sentence, next source, before
+      // the queue ever sees an error.
+      if ((code === 4 || code === 2) &&
+          this._tryNextSource(gen, AUDIO_ERR[code])) return;
+      this.failed = true;
       const u = this.current;
       u.onerror && u.onerror({ error: AUDIO_ERR[code] || ("audio-error-" + code) });
     };
@@ -483,6 +545,11 @@ class AudioEngine {
     if (p && p.catch) p.catch((err) => {
       if (gen !== this.gen || !this.current) return;
       if (err && err.name === "AbortError") return; // pause/src swap
+      this.onLog("audio play() rejected: source=" + source.name +
+        " error=" + ((err && err.name) || "unknown"));
+      if (err && err.name === "NotSupportedError" &&
+          this._tryNextSource(gen, "NotSupportedError")) return;
+      this.failed = true;
       // Keep this.current on NotAllowedError too: queue halts
       // paused at this sentence; the next tap's resume() replays
       // this element/src inside a real gesture, which unlocks it.
@@ -492,13 +559,23 @@ class AudioEngine {
   }
   pause() { if (this.audio) { try { this.audio.pause(); } catch {} } }
   resume() {
-    if (!this.audio || !this.audio.src) return;
+    if (!this.audio) return;
+    if (this.failed && this.current) {
+      // Halted after every source failed: retry the whole chain
+      // from the preferred source, inside this tap gesture.
+      this.failed = false;
+      this.sourceTried = 0;
+      this._playPart(this.gen);
+      return;
+    }
+    if (!this.audio.src) return;
     try { this.audio.playbackRate = this.getRate(); } catch {}
     // Retrying after a load error: reload the same src first.
     if (this.audio.error) { try { this.audio.load(); } catch {} }
     const p = this.audio.play(); // synchronous, inside the tap
     if (p && p.catch) p.catch((err) => {
       if (err && err.name === "AbortError") return;
+      this.failed = true;
       if (this.current && this.current.onerror)
         this.current.onerror({ error: (err && err.name) || "audio-play-failed" });
     });
@@ -507,6 +584,8 @@ class AudioEngine {
     this.gen++;
     this.current = null;
     this.parts = [];
+    this.partText = null;
+    this.failed = false;
     if (this.audio) { try { this.audio.pause(); } catch {} }
   }
   setRate(r) { if (this.audio) { try { this.audio.playbackRate = r; } catch {} } }
@@ -514,12 +593,15 @@ class AudioEngine {
     // Cache-warming ONLY. This element is never played: playing a
     // swapped-in element loses the iOS gesture unlock (see above).
     if (!text) return;
-    const url = this.urlFor(splitLong(text, 190)[0]);
-    if (this.prefetched && this.prefetched.url === url) return;
+    const url = this.sources[this.preferred].urlFor(splitLong(text, 190)[0]);
+    if (!this.warmers) this.warmers = new Map();
+    if (this.warmers.has(url)) return;
     const a = this.createAudio();
     a.preload = "auto";
     a.src = url;
-    this.prefetched = { url, audio: a };
+    this.warmers.set(url, a);
+    if (this.warmers.size > 4)
+      this.warmers.delete(this.warmers.keys().next().value);
   }
 }
 /*CORE-END*/
@@ -528,7 +610,7 @@ class AudioEngine {
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-19d audio-unlock";
+const BUILD = "2026-12-19e audio-chain-log";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -649,6 +731,7 @@ async function parseEpub(buf) {
 
 // ---------- reader state ----------
 let utterances = [], pages = [], currentPage = 0;
+let continuous = false; // all-text article view for Speak Screen
 let bookTitle = "", bookAuthor = "", bookName = "", bookBytes = null;
 let fontScale = 1;
 try { fontScale = parseFloat(localStorage.getItem("readalong:font") || "1") || 1; } catch {}
@@ -671,7 +754,8 @@ function renderPage() {
   const pageEl = $("page");
   pageEl.style.fontSize = (1.19 * fontScale) + "rem";
   pageEl.innerHTML = "";
-  const idxs = pages[currentPage] || [];
+  const idxs = continuous ? utterances.map((_, i) => i)
+    : (pages[currentPage] || []);
   let lastBlock = -1, p = null;
   for (const i of idxs) {
     const u = utterances[i];
@@ -689,8 +773,11 @@ function renderPage() {
     p.appendChild(span);
   }
   const first = utterances[idxs[0]];
-  $("chapter").textContent = first && !first.heading ? (first.chapter || "") : "";
-  $("page-label").textContent = "Page " + (currentPage + 1) + " of " + pages.length;
+  $("chapter").textContent = continuous ? ""
+    : (first && !first.heading ? (first.chapter || "") : "");
+  $("page-label").textContent = continuous ? "Continuous"
+    : "Page " + (currentPage + 1) + " of " + pages.length;
+  $("mode-toggle").textContent = continuous ? "Pages" : "All";
   $("progress").style.width = pages.length
     ? (((currentPage + 1) / pages.length) * 100) + "%" : "0";
   $("prev-page").disabled = currentPage <= 0;
@@ -746,13 +833,23 @@ const audioEngine = speechOK ? null : new AudioEngine({
   audio: $("tts-audio"), // persistent DOM element: iOS unlock lives here
   createAudio: () => new Audio(), // prefetch cache-warmer only, never played
   getRate: () => parseFloat($("rate").value) || 1,
+  onLog: (m) => logEvent(m),
 });
 window.__speechOK = true; // read-aloud always available now
 window.__engine = engineName;
+const eventLog = [];
+function logEvent(msg) {
+  eventLog.push(new Date().toLocaleTimeString() + "  " + msg);
+  if (eventLog.length > 30) eventLog.shift();
+  const el = $("eventlog");
+  if (el) el.textContent = eventLog.join("\n");
+}
 let voice = null, voicesCount = 0;
 let lastSpeechEvent = "none yet", lastSpeechError = "";
 let queueRef = null; // set once queue exists; diag runs before that
 function noteEvent(type, index, detail) {
+  logEvent("queue " + type + " @ sentence " + (index + 1) +
+    (detail ? " (" + detail + ")" : ""));
   lastSpeechEvent = type + " @ sentence " + (index + 1) + " · " +
     new Date().toLocaleTimeString();
   if (type === "error") lastSpeechError = String(detail || "unknown");
@@ -766,8 +863,16 @@ function updateDiag() {
     "engine: " + engineName +
     (synth ? "" : " (speechSynthesis missing — likely iOS Lockdown Mode or in-app webview; audio voice needs no settings change)") + "\n" +
     "userAgent: " + navigator.userAgent + "\n" +
-    "speechSynthesis: " + (synth ? "present" : "MISSING") +
-    " · utterance ctor: " + (UtteranceCtor ? "present" : "MISSING") + "\n" +
+    "speech pieces: window.speechSynthesis=" + typeof window.speechSynthesis +
+    " · SpeechSynthesisUtterance=" + typeof window.SpeechSynthesisUtterance +
+    " · webkitSpeechSynthesis=" + typeof window.webkitSpeechSynthesis +
+    " · SpeechSynthesis=" + typeof window.SpeechSynthesis + "\n" +
+    "canPlayType: mp3=" + JSON.stringify($("tts-audio").canPlayType("audio/mpeg")) +
+    " aac=" + JSON.stringify($("tts-audio").canPlayType('audio/mp4; codecs="mp4a.40.2"')) +
+    " wav=" + JSON.stringify($("tts-audio").canPlayType("audio/wav")) +
+    " ogg-opus=" + JSON.stringify($("tts-audio").canPlayType('audio/ogg; codecs="opus"')) + "\n" +
+    (audioEngine ? "audio source preferred: " +
+      audioEngine.sources[audioEngine.preferred].name + "\n" : "") +
     "voices: " + voicesCount +
     " · chosen: " + (voice ? voice.name + " (" + voice.lang + ")" : "default") + "\n" +
     "synth state: " + (synth
@@ -857,16 +962,23 @@ const queue = new SpeechQueue({
   } : (text) => ({ text }),
   onAdvance: (i) => {
     const u = utterances[i];
-    if (u && u.page !== currentPage) { currentPage = u.page; }
-    renderPage();
+    if (!continuous && u && u.page !== currentPage) { currentPage = u.page; }
+    if (continuous && $("utt-" + i)) {
+      // Whole book already in DOM: move the highlight only, no
+      // re-render (matters with Lockdown Mode's disabled JIT).
+      document.querySelectorAll(".utt.current")
+        .forEach(el => el.classList.remove("current"));
+      $("utt-" + i).classList.add("current");
+    } else renderPage();
     const el = $("utt-" + i);
     if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
     if (queue.state === "playing")
       setStatus("Reading aloud (" + engineName + ") — sentence " + (i + 1) + " of " +
         utterances.length, "playing");
     saveProgress(i);
-    // Warm the next sentence's audio while this one plays (no gap).
+    // Warm the next sentences' audio while this one plays (no gap).
     if (audioEngine && utterances[i + 1]) audioEngine.prefetch(utterances[i + 1].text);
+    if (audioEngine && utterances[i + 2]) audioEngine.prefetch(utterances[i + 2].text);
   },
   onState: (state, index) => {
     const btn = $("play");
@@ -1072,6 +1184,70 @@ $("save-endpoint").onclick = () => {
 $("list-books").onclick = listBooks;
 document.querySelector("details.settings")
   .addEventListener("toggle", updateDiag);
+$("mode-toggle").onclick = () => {
+  continuous = !continuous;
+  logEvent("view mode: " + (continuous ? "continuous (Speak Screen / Listen to Page)" : "paged"));
+  renderPage();
+  const el = $("utt-" + Math.max(0, queue.index));
+  if (el) el.scrollIntoView({ block: "start" });
+};
+$("copy-diag").onclick = async () => {
+  const text = $("diag").textContent + "\n--- event log ---\n" +
+    eventLog.join("\n");
+  try {
+    await navigator.clipboard.writeText(text);
+    logEvent("diagnostics copied to clipboard");
+  } catch {
+    logEvent("clipboard blocked; long-press diagnostics text to copy");
+  }
+};
+// Audio diagnostic: separates codec vs host vs element. Plays
+// same-origin wav/m4a/mp3 tones, then probes each TTS host.
+// Read the event log back to Muse after tapping this.
+function playProbe(src, label) {
+  return new Promise((resolve) => {
+    const a = $("tts-audio");
+    let done = false;
+    const finish = (result) => {
+      if (done) return; done = true;
+      a.onplaying = a.onended = a.onerror = null;
+      logEvent("test " + label + ": " + result);
+      resolve(result);
+    };
+    a.onplaying = () => finish("PLAYING (ok)");
+    a.onerror = () => finish("ERROR code=" + (a.error && a.error.code) +
+      " (" + (AUDIO_ERR[a.error && a.error.code] || "unknown") + ")");
+    a.src = src;
+    const p = a.play();
+    if (p && p.catch) p.catch((err) =>
+      finish("play() rejected " + ((err && err.name) || "unknown")));
+    setTimeout(() => finish("TIMEOUT (no playing/error in 5s)"), 5000);
+  });
+}
+$("test-audio").onclick = async () => {
+  queue.stop();
+  logEvent("--- audio test start ---");
+  logEvent("canPlayType mp3=" + JSON.stringify($("tts-audio").canPlayType("audio/mpeg")) +
+    " aac=" + JSON.stringify($("tts-audio").canPlayType('audio/mp4; codecs="mp4a.40.2"')) +
+    " wav=" + JSON.stringify($("tts-audio").canPlayType("audio/wav")));
+  // First play() runs synchronously in this tap (iOS unlock).
+  await playProbe("test.wav", "same-origin WAV");
+  await playProbe("test.m4a", "same-origin AAC/m4a");
+  await playProbe("test.mp3", "same-origin MP3");
+  for (const source of TTS_SOURCES) {
+    const url = source.urlFor("This is a test of the reader voice.");
+    try {
+      const res = await fetch(url, { mode: "no-cors" });
+      logEvent("fetch " + source.name + " (" + url.split("/")[2] +
+        "): reachable, type=" + res.type + " status=" + res.status);
+    } catch (err) {
+      logEvent("fetch " + source.name + ": FAILED " + err.message);
+    }
+    await playProbe(url, "TTS " + source.name);
+  }
+  logEvent("--- audio test done ---");
+  updateDiag();
+};
 listBooks();
 
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
