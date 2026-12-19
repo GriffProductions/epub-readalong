@@ -56,49 +56,93 @@ checkPages(withHeadings, 850, "headings");
 
 // --- speech queue state machine with a fake synth
 function fakeQueue(n) {
-  const spoken = [];
-  let cancels = 0;
+  const spoken = [], events = [];
+  let cancels = 0, busy = false;
   const timers = [];
   const q = new SpeechQueue({
-    synth: { speak: u => spoken.push(u), cancel: () => cancels++ },
+    synth: {
+      speak: u => { spoken.push(u); busy = true; },
+      cancel: () => { cancels++; busy = false; },
+      isBusy: () => busy,
+    },
     makeUtterance: text => ({ text }),
     delay: (fn) => timers.push(fn),
     onAdvance: () => {},
     onState: () => {},
+    onEvent: (type, index, detail) => events.push([type, index, detail]),
   });
   q.setItems(Array.from({ length: n }, (_, i) => ({ text: "s" + i })));
   const flush = () => { while (timers.length) timers.shift()(); };
-  return { q, spoken, flush, cancels: () => cancels };
+  return { q, spoken, events, flush, cancels: () => cancels };
 }
 {
-  const { q, spoken, flush } = fakeQueue(3);
-  q.playFrom(0); flush();
+  const { q, spoken, events, cancels } = fakeQueue(3);
+  q.playFrom(0);
+  // CRITICAL: first speak is SYNCHRONOUS (iOS user-gesture rule) —
+  // no timer flush needed, and no cancel when synth is idle.
   assert.equal(q.state, "playing");
-  assert.equal(spoken.length, 1);
+  assert.equal(spoken.length, 1, "speak() called synchronously in playFrom");
+  assert.equal(cancels(), 0, "no cancel when idle");
+  spoken[0].onstart();
+  assert.deepEqual(events[0], ["start", 0, undefined]);
   spoken[0].onend();                 // advance
   assert.equal(spoken.length, 2);
   q.pause();                          // pause = cancel + remember
   assert.equal(q.state, "paused");
   assert.equal(q.index, 1);
+  assert.equal(cancels(), 1);
   spoken[1].onerror({ error: "canceled" }); // stale callback must not advance
   assert.equal(spoken.length, 2);
-  q.resume(); flush();                // resume re-speaks current sentence
+  q.resume();                         // resume re-speaks, synchronously
   assert.equal(q.state, "playing");
+  assert.equal(spoken.length, 3, "resume speak is synchronous");
   assert.equal(spoken[2].text, "s1");
+  assert.equal(cancels(), 1, "resume after pause needs no cancel");
   spoken[2].onend();
   assert.equal(spoken[3].text, "s2");
   spoken[3].onend();                  // end of book
   assert.equal(q.state, "idle");
+  assert.ok(events.some(e => e[0] === "bookend"), "bookend event fired");
 }
 {
-  const { q, spoken, flush } = fakeQueue(5);
-  q.playFrom(2); flush();
-  q.playFrom(0); flush();             // supersede: old queue dies
-  spoken[0].onend();
-  assert.equal(spoken.length, 2);
+  const { q, spoken, cancels } = fakeQueue(5);
+  q.playFrom(2);
+  assert.equal(spoken.length, 1);
+  q.playFrom(0);                      // supersede while busy: cancel + sync speak
+  assert.equal(cancels(), 1, "cancel issued when busy");
+  assert.equal(spoken.length, 2, "superseding speak is synchronous");
   assert.equal(spoken[1].text, "s0");
+  spoken[0].onend();                  // stale: must not advance
+  assert.equal(spoken.length, 2);
   q.toggle(); assert.equal(q.state, "paused");
-  q.toggle(); flush(); assert.equal(q.state, "playing");
+  q.toggle(); assert.equal(q.state, "playing");
+  assert.equal(spoken.length, 3, "toggle-resume speak is synchronous");
 }
+{
+  // Real speech errors surface via onEvent and skip to next sentence.
+  const { q, spoken, events, flush } = fakeQueue(3);
+  q.playFrom(0);
+  spoken[0].onerror({ error: "synthesis-failed" });
+  assert.ok(events.some(e => e[0] === "error" && e[2] === "synthesis-failed"),
+    "error name forwarded, not silent");
+  flush();
+  assert.equal(spoken.length, 2);
+  assert.equal(spoken[1].text, "s1");
+}
+
+// --- missing-speech safety: no bare speechSynthesis references.
+// A bare reference throws ReferenceError in browsers without speech
+// (Orion) and previously broke book opening. Only window.* access,
+// comments, and strings may mention it.
+for (const line of html.split("\n")) {
+  const code = line.replace(/\/\/.*$/, "").replace(/"[^"]*"/g, '""');
+  if (/speechSynthesis|SpeechSynthesisUtterance/.test(code)) {
+    assert.ok(/window\.(speechSynthesis|SpeechSynthesisUtterance)/.test(code),
+      "bare speech reference: " + line.trim());
+  }
+}
+assert.ok(html.includes("Speech not available in this browser"),
+  "visible no-speech status exists");
+assert.ok(html.includes("2026-12-19b sync-speech"), "build marker present");
 
 console.log("reader core: all tests pass");

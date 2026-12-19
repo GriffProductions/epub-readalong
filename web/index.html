@@ -102,6 +102,22 @@ body.reading #reader-view{display:block}
   padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
 #player .inner{max-width:720px;margin:0 auto;display:flex;
   align-items:center;justify-content:center;gap:14px}
+#player-status{max-width:720px;margin:0 auto 8px;display:flex;
+  align-items:center;justify-content:center;gap:9px;text-align:center;
+  font-size:.98rem;font-weight:600;color:var(--ink);min-height:1.35em}
+#player-status .dot{width:12px;height:12px;border-radius:50%;flex:0 0 auto;
+  background:var(--muted);opacity:.45}
+#player-status.playing .dot{background:#2e9e4f;opacity:1;
+  animation:pulse 1.1s ease-in-out infinite}
+#player-status.error{color:#b3261e}
+#player-status.error .dot{background:#b3261e;opacity:1;animation:none}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.45)}}
+#play.playing{background:var(--surface);color:var(--accent);
+  border:3px solid var(--accent);
+  box-shadow:inset 0 3px 10px rgba(0,0,0,.28)}
+#diag{white-space:pre-wrap;word-break:break-word;font-size:.82rem;
+  background:var(--surface);border:1px solid var(--line);border-radius:12px;
+  padding:12px;margin-top:10px;color:var(--ink)}
 .pbtn{width:56px;height:56px;border-radius:50%;flex:0 0 auto;
   border:1px solid var(--line);background:var(--surface);color:var(--ink);
   font-size:1.25rem;display:flex;align-items:center;justify-content:center}
@@ -139,6 +155,7 @@ body.reading #reader-view{display:block}
           <input type="file" id="file" accept=".epub,application/epub+zip">
         </label>
       </div>
+      <div id="diag">diagnostics loading…</div>
     </details>
   </section>
 
@@ -160,7 +177,9 @@ body.reading #reader-view{display:block}
   </section>
 </main>
 
-<div id="player"><div class="inner">
+<div id="player">
+<div id="player-status"><span class="dot"></span><span id="player-status-text">Open a book, then tap ▶</span></div>
+<div class="inner">
   <div id="font-wrap">
     <button id="font-dec" aria-label="Smaller text">A−</button>
     <button id="font-inc" aria-label="Larger text">A+</button>
@@ -252,18 +271,29 @@ function paginate(utterances, charsPerPage) {
   return pages;
 }
 
-// Speech queue state machine. synth is injected ({speak(u),cancel()})
-// so tests can drive it; makeUtterance(text) returns an object the
-// caller wires onend/onerror onto. Pause = cancel + remember index
+// Speech queue state machine. synth is injected
+// ({speak(u),cancel(),isBusy()}) so tests can drive it;
+// makeUtterance(text) returns an object the caller wires
+// onstart/onend/onerror onto. Pause = cancel + remember index
 // (iOS Safari pause()/resume() are unreliable); resume re-speaks the
 // current sentence from its start. A generation counter kills stale
 // callbacks from cancelled utterances.
+//
+// CRITICAL iOS rule: speechSynthesis.speak() for the first utterance
+// of a play/resume/tap action must run SYNCHRONOUSLY inside the tap
+// handler's call stack. Deferring it (setTimeout/rAF/await) loses the
+// user gesture and iOS silently drops the utterance — no sound, no
+// error. So playFrom speaks immediately; cancel() is issued first
+// only when something is actually speaking/pending, and the speak
+// still follows in the same tick. Later utterances chained from
+// onend are already authorized and need no gesture.
 class SpeechQueue {
   constructor(opts) {
     this.synth = opts.synth;
     this.makeUtterance = opts.makeUtterance;
     this.onAdvance = opts.onAdvance || (() => {});
     this.onState = opts.onState || (() => {});
+    this.onEvent = opts.onEvent || (() => {}); // (type, index, detail)
     this.delay = opts.delay || ((fn, ms) => setTimeout(fn, ms));
     this.items = [];
     this.index = -1;
@@ -276,23 +306,35 @@ class SpeechQueue {
     if (!this.items.length) return;
     const i = Math.max(0, Math.min(index, this.items.length - 1));
     const gen = ++this.gen;
-    this.synth.cancel();
+    // Cancel only if busy: an idle cancel is needless, and on iOS a
+    // cancel immediately before speak can eat the new utterance.
+    if (this.synth.isBusy && this.synth.isBusy()) this.synth.cancel();
     this.index = i;
-    this._setState("playing");
-    // iOS drops speak() issued in the same tick as cancel(); defer.
-    this.delay(() => { if (gen === this.gen && this.state === "playing") this._speak(i, gen); }, 70);
+    this._setState("playing"); // UI flips to Pause before any speech event
+    this._speak(i, gen);       // synchronous: still inside the tap gesture
   }
   _speak(i, gen) {
     if (gen !== this.gen || this.state !== "playing") return;
-    if (i >= this.items.length) { this.index = this.items.length - 1; this._setState("idle"); return; }
+    if (i >= this.items.length) {
+      this.index = this.items.length - 1;
+      this.onEvent("bookend", this.index);
+      this._setState("idle");
+      return;
+    }
     this.index = i;
     this.onAdvance(i);
     const u = this.makeUtterance(this.items[i].text);
-    u.onend = () => { if (gen === this.gen && this.state === "playing") this._speak(i + 1, gen); };
+    u.onstart = () => { if (gen === this.gen) this.onEvent("start", i); };
+    u.onend = () => {
+      if (gen !== this.gen || this.state !== "playing") return;
+      this.onEvent("end", i);
+      this._speak(i + 1, gen);
+    };
     u.onerror = (ev) => {
       if (gen !== this.gen || this.state !== "playing") return;
       const e = ev && ev.error;
       if (e === "canceled" || e === "interrupted") return;
+      this.onEvent("error", i, e || "unknown");
       this.delay(() => { if (gen === this.gen && this.state === "playing") this._speak(i + 1, gen); }, 120);
     };
     this.synth.speak(u);
@@ -324,13 +366,21 @@ class SpeechQueue {
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const setStatus = (m) => { $("status").textContent = m || ""; };
+const BUILD = "2026-12-19b sync-speech";
+// Status lives in the fixed player (always visible at the tap point)
+// and mirrors into the reader page status line.
+function setStatus(m, kind) {
+  $("status").textContent = m || "";
+  $("player-status-text").textContent = m || "";
+  $("player-status").className = kind || "";
+}
 
 // ---------- IndexedDB cache ----------
 const DB_NAME = "epub-readalong", STORE = "books", CURRENT = "current";
 function openDb() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    if (!window.indexedDB) { reject(new Error("IndexedDB unavailable")); return; }
+    const req = window.indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -471,7 +521,7 @@ function renderPage() {
     span.className = "utt" + (i === queue.index && queue.state !== "idle" ? " current" : "");
     span.id = "utt-" + i;
     span.textContent = u.text + " ";
-    span.onclick = () => queue.playFrom(i);
+    span.onclick = () => { if (window.__speechOK) queue.playFrom(i); else setStatus(window.__noSpeechMsg, "error"); };
     p.appendChild(span);
   }
   const first = utterances[idxs[0]];
@@ -505,44 +555,119 @@ async function openBook(buf, name, progress) {
   $("resume").hidden = true;
   showReader();
   renderPage();
-  setStatus(pages.length + " pages · tap ▶ to listen, or tap any sentence");
+  setStatus(speechOK ? pages.length + " pages · tap ▶ to listen, or tap any sentence" : NO_SPEECH_MSG, speechOK ? "" : "error");
   await cachePut({ id: CURRENT, title: bookTitle, name: bookName,
     bytes: buf, progress: progress || null, savedAt: Date.now() });
 }
 
-// ---------- speech (iOS-aware) ----------
-let voice = null;
-function pickVoice() {
-  const vs = speechSynthesis.getVoices();
-  voice = vs.find(v => /^en[-_]US/i.test(v.lang) && /samantha|ava|allison/i.test(v.name))
-    || vs.find(v => /^en[-_]US/i.test(v.lang))
-    || vs.find(v => /^en/i.test(v.lang)) || null;
+// ---------- speech (iOS-aware, fully optional) ----------
+// Feature-detect ONCE via window.* and never touch the bare globals:
+// in a browser without speech (e.g. Orion) a bare reference throws
+// ReferenceError, which previously broke book opening via
+// queue.stop() -> cancel(). Reading must never depend on speech.
+const synth = (typeof window !== "undefined" && window.speechSynthesis) || null;
+const UtteranceCtor =
+  (typeof window !== "undefined" && window.SpeechSynthesisUtterance) || null;
+const speechOK = !!(synth && UtteranceCtor);
+const NO_SPEECH_MSG = "Speech not available in this browser — try Safari";
+window.__speechOK = speechOK;
+window.__noSpeechMsg = NO_SPEECH_MSG;
+let voice = null, voicesCount = 0;
+let lastSpeechEvent = "none yet", lastSpeechError = "";
+let queueRef = null; // set once queue exists; diag runs before that
+function noteEvent(type, index, detail) {
+  lastSpeechEvent = type + " @ sentence " + (index + 1) + " · " +
+    new Date().toLocaleTimeString();
+  if (type === "error") lastSpeechError = String(detail || "unknown");
+  updateDiag();
 }
-if ("speechSynthesis" in window) {
+function updateDiag() {
+  const el = $("diag");
+  if (!el) return;
+  el.textContent =
+    "build: " + BUILD + "\n" +
+    "speechSynthesis: " + (synth ? "present" : "MISSING") +
+    " · utterance ctor: " + (UtteranceCtor ? "present" : "MISSING") + "\n" +
+    "voices: " + voicesCount +
+    " · chosen: " + (voice ? voice.name + " (" + voice.lang + ")" : "default") + "\n" +
+    "synth state: " + (synth
+      ? "speaking=" + synth.speaking + " pending=" + synth.pending +
+        " paused=" + synth.paused
+      : "n/a") + "\n" +
+    "queue: " + (queueRef ? queueRef.state : "init") +
+    " @ sentence " + ((queueRef ? queueRef.index : -1) + 1) +
+    " of " + utterances.length + "\n" +
+    "last speech event: " + lastSpeechEvent +
+    (lastSpeechError ? "\nlast speech error: " + lastSpeechError : "");
+}
+function pickVoice() {
+  if (!synth) return;
+  try {
+    const vs = synth.getVoices() || [];
+    voicesCount = vs.length;
+    voice = vs.find(v => /^en[-_]US/i.test(v.lang) && /samantha|ava|allison/i.test(v.name))
+      || vs.find(v => /^en[-_]US/i.test(v.lang))
+      || vs.find(v => /^en/i.test(v.lang)) || null;
+  } catch { /* voices are a nicety, never a blocker */ }
+  updateDiag();
+}
+if (synth) {
   pickVoice();
-  speechSynthesis.onvoiceschanged = pickVoice;
+  try { synth.onvoiceschanged = pickVoice; } catch {}
 }
 let wakeLock = null;
 async function acquireWakeLock() {
   try {
-    if ("wakeLock" in navigator && !wakeLock) {
+    if (navigator.wakeLock && !wakeLock) {
       wakeLock = await navigator.wakeLock.request("screen");
       wakeLock.addEventListener("release", () => { wakeLock = null; });
     }
   } catch {}
 }
 function releaseWakeLock() {
-  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  try {
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  } catch { wakeLock = null; }
+}
+
+// No-start watchdog: if iOS silently drops the first utterance, say
+// so instead of pretending. One automatic retry (synth idle by then,
+// so no cancel eats it), then an honest diagnostic.
+let watchdog = null, watchdogRetried = false, speechStarted = false;
+let watchdogRearmOK = true;
+function armWatchdog() {
+  if (!watchdogRearmOK) return; // the retry's own playFrom must not reset it
+  clearTimeout(watchdog);
+  speechStarted = false;
+  watchdogRetried = false;
+  watchdog = setTimeout(checkStarted, 1600);
+}
+function checkStarted() {
+  if (queue.state !== "playing" || speechStarted) return;
+  if (!watchdogRetried) {
+    watchdogRetried = true;
+    noteEvent("watchdog-retry", queue.index);
+    setStatus("Starting speech… (retrying)", "playing");
+    watchdogRearmOK = false;
+    try { queue.playFrom(queue.index); } finally { watchdogRearmOK = true; }
+    watchdog = setTimeout(checkStarted, 1600);
+    return;
+  }
+  noteEvent("watchdog-no-start", queue.index);
+  setStatus("No speech started — check silent switch / volume, or tap ⏸ then ▶", "error");
 }
 
 const queue = new SpeechQueue({
   synth: {
-    speak: (u) => speechSynthesis.speak(u),
-    cancel: () => speechSynthesis.cancel(),
+    speak: (u) => { if (synth) synth.speak(u); },
+    cancel: () => { if (synth) { try { synth.cancel(); } catch {} } },
+    isBusy: () => !!(synth && (synth.speaking || synth.pending)),
   },
   makeUtterance: (text) => {
-    const u = new SpeechSynthesisUtterance(text);
+    const u = new UtteranceCtor(text);
     u.rate = parseFloat($("rate").value) || 1;
+    u.volume = 1;
+    u.lang = "en-US";
     if (voice) u.voice = voice;
     return u;
   },
@@ -550,20 +675,57 @@ const queue = new SpeechQueue({
     const u = utterances[i];
     if (u && u.page !== currentPage) { currentPage = u.page; }
     renderPage();
+    const el = $("utt-" + i);
+    if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (queue.state === "playing")
+      setStatus("Reading aloud — sentence " + (i + 1) + " of " +
+        utterances.length, "playing");
     saveProgress(i);
   },
-  onState: (state) => {
-    $("play").textContent = state === "playing" ? "⏸" : "▶";
-    $("play").setAttribute("aria-label",
-      state === "playing" ? "Pause" : "Read aloud");
-    if (state === "playing") { acquireWakeLock(); setStatus("Reading aloud…"); }
-    else if (state === "paused") { releaseWakeLock(); setStatus("Paused — tap ▶ to continue"); }
-    else { releaseWakeLock(); }
+  onState: (state, index) => {
+    const btn = $("play");
+    btn.textContent = state === "playing" ? "⏸" : "▶";
+    btn.classList.toggle("playing", state === "playing");
+    btn.setAttribute("aria-pressed", state === "playing" ? "true" : "false");
+    btn.setAttribute("aria-label", state === "playing" ? "Pause" : "Read aloud");
+    if (state === "playing") {
+      acquireWakeLock();
+      setStatus("Reading aloud — sentence " + (index + 1) + " of " +
+        utterances.length, "playing");
+      armWatchdog();
+    } else if (state === "paused") {
+      clearTimeout(watchdog);
+      releaseWakeLock();
+      setStatus("Paused at sentence " + (index + 1) + " of " +
+        utterances.length + " — tap ▶ to continue");
+    } else {
+      clearTimeout(watchdog);
+      releaseWakeLock();
+      if (utterances.length) setStatus("Tap ▶ to listen, or tap any sentence");
+    }
+    updateDiag();
+  },
+  onEvent: (type, index, detail) => {
+    noteEvent(type, index, detail);
+    if (type === "start") {
+      speechStarted = true;
+      clearTimeout(watchdog);
+      setStatus("Reading aloud — sentence " + (index + 1) + " of " +
+        utterances.length, "playing");
+    } else if (type === "error") {
+      setStatus("Speech error: " + detail + " (sentence " + (index + 1) + ")", "error");
+    } else if (type === "bookend") {
+      setStatus("Finished the book");
+    }
   },
 });
+queueRef = queue;
+updateDiag();
 // Long-session stall guard: nudge resume periodically while playing.
 setInterval(() => {
-  if (queue.state === "playing" && speechSynthesis.paused) speechSynthesis.resume();
+  if (synth && queue.state === "playing" && synth.paused) {
+    try { synth.resume(); } catch {}
+  }
 }, 8000);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && queue.state === "playing")
@@ -663,6 +825,7 @@ async function openFromDrive(book) {
 
 // ---------- wiring ----------
 $("play").onclick = () => {
+  if (!speechOK) { setStatus(NO_SPEECH_MSG, "error"); return; }
   if (!utterances.length) return;
   if (queue.state === "idle") {
     const firstOnPage = (pages[currentPage] || [0])[0];
@@ -671,9 +834,11 @@ $("play").onclick = () => {
       ? queue.index : firstOnPage));
   } else queue.toggle();
 };
-$("prev-utt").onclick = () => queue.playFrom(Math.max(0, queue.index - 1));
-$("next-utt").onclick = () =>
+$("prev-utt").onclick = () => { if (!speechOK) { setStatus(NO_SPEECH_MSG, "error"); return; } queue.playFrom(Math.max(0, queue.index - 1)); };
+$("next-utt").onclick = () => {
+  if (!speechOK) { setStatus(NO_SPEECH_MSG, "error"); return; }
   queue.playFrom(Math.min(utterances.length - 1, queue.index + 1));
+};
 $("prev-page").onclick = () => {
   if (currentPage > 0) { currentPage--; renderPage(); window.scrollTo(0, 0); }
 };
@@ -688,7 +853,7 @@ $("back").onclick = () => {
   window.scrollTo(0, 0);
 };
 $("rate").onchange = () => {
-  if (queue.state === "playing") queue.playFrom(queue.index);
+  if (speechOK && queue.state === "playing") queue.playFrom(queue.index);
 };
 function setFont(scale) {
   fontScale = Math.max(0.85, Math.min(1.45, scale));
@@ -723,6 +888,8 @@ $("save-endpoint").onclick = () => {
   listBooks();
 };
 $("list-books").onclick = listBooks;
+document.querySelector("details.settings")
+  .addEventListener("toggle", updateDiag);
 listBooks();
 
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
