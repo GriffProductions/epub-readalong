@@ -344,7 +344,10 @@ window.addEventListener("pagehide", () => { if (speaking >= 0) saveProgress(spea
 
 // ---------- Drive library via Apps Script endpoint ----------
 const ENDPOINT_KEY = "readalong:driveEndpoint";
-const getEndpoint = () => { try { return localStorage.getItem(ENDPOINT_KEY) || ""; } catch { return ""; } };
+// Built-in Drive library endpoint: zero setup — the shelf lists on load.
+// A URL saved in the field below overrides this default.
+const DEFAULT_ENDPOINT = "https://script.google.com/macros/s/AKfycbxgN5qtC7eU3oO87tvAvNqZ2l9WEwoSQ1GJueTbTwBYIGi4Ct3QUSN2LzInBJOfzI5h/exec?token=REUfk7ksL1GIYp4wZazCqsgBm88bloP3T7TiWSj7eqI";
+const getEndpoint = () => { try { return localStorage.getItem(ENDPOINT_KEY) || DEFAULT_ENDPOINT; } catch { return DEFAULT_ENDPOINT; } };
 
 function endpointUrl(params) {
   const url = new URL(getEndpoint());
@@ -409,9 +412,7 @@ async function openFromDrive(book) {
 }
 
 function updateLibraryHint() {
-  $("library-hint").textContent = getEndpoint()
-    ? "Endpoint saved. List books to browse your Drive folder."
-    : "No endpoint configured — deploy apps-script/Code.gs as a web app and paste its /exec URL here (see docs/drive-library.md).";
+  $("library-hint").textContent = "Books from your Drive folder list automatically. Paste a different /exec URL to override.";
 }
 
 // ---------- wiring ----------
@@ -442,8 +443,9 @@ $("prev").onclick = () => { currentPage = Math.max(0, currentPage - 1); renderPa
 $("next").onclick = () => { currentPage = Math.min(pageCount() - 1, currentPage + 1); renderPage(); };
 window.addEventListener("resize", () => { if (utterances.length) { assignPages(); renderPage(); } });
 
-$("endpoint").value = getEndpoint();
+try { $("endpoint").value = localStorage.getItem(ENDPOINT_KEY) || ""; } catch {}
 updateLibraryHint();
+listBooks(); // auto-list the shelf on load, no button press needed
 $("save-endpoint").onclick = () => {
   const value = $("endpoint").value.trim();
   try {
@@ -454,6 +456,7 @@ $("save-endpoint").onclick = () => {
     return;
   }
   updateLibraryHint();
+  listBooks();
 };
 $("list-books").onclick = listBooks;
 
