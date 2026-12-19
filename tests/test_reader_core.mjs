@@ -5,8 +5,8 @@ import assert from "node:assert";
 
 const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 const core = html.split("/*CORE-START*/")[1].split("/*CORE-END*/")[0];
-const { segmentText, splitLong, paginate, SpeechQueue } =
-  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue };")();
+const { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, ttsUrl } =
+  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, ttsUrl };")();
 
 // --- segmentation: the old bug merged a whole chapter into one utterance
 const chapter = "Down the Rabbit-Hole Alice was beginning to get very tired " +
@@ -141,8 +141,93 @@ for (const line of html.split("\n")) {
       "bare speech reference: " + line.trim());
   }
 }
-assert.ok(html.includes("Speech not available in this browser"),
-  "visible no-speech status exists");
-assert.ok(html.includes("2026-12-19b sync-speech"), "build marker present");
+assert.ok(!html.includes("Speech not available"), "no no-speech dead end");
+assert.ok(html.includes("audio voice"), "audio-voice fallback wired");
+assert.ok(html.includes("2026-12-19c audio-voice"), "build marker present");
+// Stripped chrome: no hints/taglines/counts restating the visible.
+for (const gone of ["Open a book, then tap", "your books,", "Your shelf",
+                    "on your shelf", "tap to open", "Tap to open"])
+  assert.ok(!html.includes(gone), "chrome stripped: " + gone);
+assert.ok(html.includes('id="player-status" class="hidden"'),
+  "status line collapsed when idle");
+
+// --- audio-voice fallback engine with a fake <audio> element
+assert.ok(ttsUrl("a b&c").includes("q=a%20b%26c"), "tts url encodes text");
+assert.ok(ttsUrl("x".repeat(200)).length > 200, "200-char utterance fits endpoint");
+function fakeAudioFactory() {
+  const made = [];
+  const createAudio = () => {
+    const a = { src: "", paused: true, ended: false, preload: "",
+      playbackRate: 1, error: null, playCalls: 0,
+      play() { a.playCalls++; a.paused = false; return Promise.resolve(); },
+      pause() { a.paused = true; } };
+    made.push(a); return a;
+  };
+  return { createAudio, made };
+}
+{
+  const { createAudio, made } = fakeAudioFactory();
+  const engine = new AudioEngine({ createAudio, getRate: () => 1.2 });
+  const events = [];
+  const q = new SpeechQueue({
+    synth: engine,
+    pauseImpl: () => engine.pause(),
+    resumeImpl: () => engine.resume(),
+    makeUtterance: text => ({ text }),
+    delay: fn => fn(),
+    onAdvance: i => { if (i + 1 < 3) engine.prefetch("s" + (i + 1)); },
+    onState: () => {},
+    onEvent: (t, i, d) => events.push([t, i, d]),
+  });
+  q.setItems([{ text: "s0" }, { text: "s1" }, { text: "s2" }]);
+  q.playFrom(0);
+  assert.equal(made.length >= 1, true);
+  const first = engine.audio;
+  assert.equal(first.playCalls, 1, "audio play() synchronous in tap");
+  assert.ok(first.src.includes("q=s0"), "src is TTS url for sentence");
+  assert.equal(first.playbackRate, 1.2, "rate applied");
+  first.onplaying();
+  assert.deepEqual(events[0], ["start", 0, undefined]);
+  // true pause: element paused, position kept, no cancel/re-speak
+  q.pause();
+  assert.equal(q.state, "paused");
+  assert.equal(first.paused, true, "pause() pauses the element");
+  q.resume();
+  assert.equal(q.state, "playing");
+  assert.equal(first.playCalls, 2, "resume play() synchronous, same element");
+  assert.equal(engine.audio, first, "resume keeps element/position");
+  first.onplaying(); // watchdog gets its start event on resume too
+  first.onended();   // advance; prefetched element reused for s1
+  assert.equal(q.index, 1);
+  assert.ok(engine.audio.src.includes("q=s1"), "chained to next sentence");
+  assert.ok(made.some(a => a.src.includes("q=s2")), "next-next prefetched");
+  // error surfaces with a real name and queue skips ahead
+  engine.audio.error = { code: 2 };
+  engine.audio.onerror();
+  assert.ok(events.some(e => e[0] === "error" && e[2] === "audio-network"),
+    "audio error name forwarded");
+  assert.equal(q.index, 2, "skipped to next sentence after error");
+  engine.audio.onended();
+  assert.equal(q.state, "idle");
+  assert.ok(events.some(e => e[0] === "bookend"), "bookend via audio");
+}
+{
+  // >200 chars sub-splits into sequential parts, one onend at the end
+  const { createAudio } = fakeAudioFactory();
+  const engine = new AudioEngine({ createAudio });
+  let ends = 0;
+  engine.speak({ text: "word ".repeat(80).trim(),
+    onstart: () => {}, onend: () => ends++, onerror: () => {} });
+  let guard = 0;
+  while (ends === 0 && guard++ < 10) engine.audio.onended();
+  assert.equal(ends, 1, "long text plays as parts, ends once");
+  // cancel stops callbacks
+  engine.speak({ text: "hello", onstart: () => {}, onend: () => ends++, onerror: () => {} });
+  const a = engine.audio;
+  engine.cancel();
+  assert.equal(a.paused, true, "cancel pauses element");
+  a.onended();
+  assert.equal(ends, 1, "no onend after cancel");
+}
 
 console.log("reader core: all tests pass");

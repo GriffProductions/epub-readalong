@@ -29,27 +29,24 @@ button{font:inherit;touch-action:manipulation;cursor:pointer}
 button:active{transform:scale(.97)}
 button:disabled{opacity:.35;pointer-events:none}
 
-header{max-width:720px;margin:0 auto;padding:22px 20px 4px;
+header{max-width:720px;margin:0 auto;padding:10px 16px 0;
   display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-header h1{font-family:Georgia,"Iowan Old Style",serif;font-size:1.55rem;
+header h1{font-family:Georgia,"Iowan Old Style",serif;font-size:1.15rem;
   font-weight:600;margin:0;letter-spacing:.01em}
-header .tag{color:var(--muted);font-size:.85rem;text-align:right}
-main{max-width:720px;margin:0 auto;padding:12px 16px 150px}
+main{max-width:720px;margin:0 auto;padding:6px 14px 104px}
 
 /* ---- shelf ---- */
-.shelf-head{display:flex;align-items:center;justify-content:space-between;margin:10px 2px}
-.shelf-head h2{font-family:Georgia,serif;font-weight:600;font-size:1.2rem;margin:0}
-#shelf-status{color:var(--muted);font-size:.9rem;margin:0 2px 12px;min-height:1.2em}
+#shelf-status{color:var(--muted);font-size:.9rem;margin:0 2px 8px}
+#shelf-status:empty{display:none}
 #booklist{list-style:none;margin:0;padding:0;display:grid;
   grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:14px}
 .book{display:flex;flex-direction:column;align-items:flex-start;gap:6px;
-  width:100%;min-height:148px;text-align:left;padding:18px 16px 14px;
+  width:100%;min-height:118px;text-align:left;padding:18px 16px 14px;
   background:linear-gradient(155deg,var(--surface),var(--bg));
   border:1px solid var(--line);border-left:6px solid var(--accent);
   border-radius:6px 14px 14px 6px;box-shadow:var(--shadow);color:var(--ink)}
 .book .t{font-family:Georgia,serif;font-size:1.08rem;line-height:1.3;font-weight:600}
 .book .a{color:var(--muted);font-size:.88rem;font-style:italic}
-.book .m{margin-top:auto;color:var(--muted);font-size:.8rem}
 #resume{width:100%;min-height:52px;margin:0 0 14px;border-radius:14px;
   border:1px solid var(--accent);background:var(--surface);color:var(--accent);
   font-weight:700;font-size:1rem}
@@ -66,17 +63,18 @@ details.settings summary{min-height:44px;display:flex;align-items:center;cursor:
 #reader-view{display:none}
 body.reading #library-view{display:none}
 body.reading #reader-view{display:block}
-#back{min-height:44px;padding:8px 4px;border:none;background:none;
+body.reading header{display:none}
+#back{min-height:40px;padding:4px;border:none;background:none;
   color:var(--accent);font-weight:600;font-size:1rem}
-#book-title{font-family:Georgia,serif;font-size:1.35rem;font-weight:600;
-  margin:2px 0 0;line-height:1.25}
-#book-author{color:var(--muted);font-style:italic;margin:3px 0 14px}
+#book-title{font-family:Georgia,serif;font-size:1.12rem;font-weight:600;
+  margin:0;line-height:1.2}
+#book-author{color:var(--muted);font-style:italic;font-size:.9rem;margin:1px 0 8px}
 #page-card{background:var(--surface);border:1px solid var(--line);
   border-radius:var(--radius);box-shadow:var(--shadow);
-  padding:28px 24px 22px;min-height:56dvh}
+  padding:18px 18px 14px;min-height:62dvh}
 #chapter{font-family:Georgia,serif;text-align:center;color:var(--accent);
   font-size:.95rem;letter-spacing:.14em;text-transform:uppercase;
-  margin:0 0 18px;min-height:1.2em}
+  margin:0 0 10px}
 #page{font-family:Georgia,"Iowan Old Style","Times New Roman",serif;
   font-size:1.19rem;line-height:1.72}
 #page p{margin:0 0 1em;text-align:left}
@@ -84,28 +82,28 @@ body.reading #reader-view{display:block}
 .utt{border-radius:.3em;padding:.04em .02em;cursor:pointer}
 .utt.current{background:var(--hl);box-shadow:0 0 0 3px var(--hl)}
 #pagebar{display:flex;align-items:center;justify-content:space-between;
-  gap:10px;margin-top:16px}
-#pagebar button{min-width:96px;min-height:52px;border-radius:14px;
+  gap:10px;margin-top:10px}
+#pagebar button{min-width:88px;min-height:48px;border-radius:14px;
   border:1px solid var(--line);background:var(--surface);color:var(--ink);
   font-weight:600}
 #page-label{color:var(--muted);font-size:.92rem;text-align:center}
-#progresswrap{height:6px;background:var(--line);border-radius:99px;
-  overflow:hidden;margin-top:14px}
+#progresswrap{height:4px;background:var(--line);border-radius:99px;
+  overflow:hidden;margin-top:10px}
 #progress{height:100%;width:0;background:var(--accent);transition:width .35s}
-#status{text-align:center;color:var(--muted);font-size:.9rem;margin:12px 0 0;min-height:1.3em}
 
 /* ---- player ---- */
 #player{position:fixed;left:0;right:0;bottom:0;z-index:10;
   background:color-mix(in srgb,var(--surface) 94%,transparent);
   backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
   border-top:1px solid var(--line);
-  padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+  padding:6px 12px calc(6px + env(safe-area-inset-bottom))}
 #player .inner{max-width:720px;margin:0 auto;display:flex;
-  align-items:center;justify-content:center;gap:14px}
-#player-status{max-width:720px;margin:0 auto 8px;display:flex;
-  align-items:center;justify-content:center;gap:9px;text-align:center;
-  font-size:.98rem;font-weight:600;color:var(--ink);min-height:1.35em}
-#player-status .dot{width:12px;height:12px;border-radius:50%;flex:0 0 auto;
+  align-items:center;justify-content:center;gap:10px}
+#player-status{max-width:720px;margin:0 auto 4px;display:flex;
+  align-items:center;justify-content:center;gap:7px;text-align:center;
+  font-size:.85rem;font-weight:600;color:var(--ink);line-height:1.25}
+#player-status.hidden{display:none}
+#player-status .dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;
   background:var(--muted);opacity:.45}
 #player-status.playing .dot{background:#2e9e4f;opacity:1;
   animation:pulse 1.1s ease-in-out infinite}
@@ -114,32 +112,31 @@ body.reading #reader-view{display:block}
 @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.45)}}
 #play.playing{background:var(--surface);color:var(--accent);
   border:3px solid var(--accent);
-  box-shadow:inset 0 3px 10px rgba(0,0,0,.28)}
+  box-shadow:inset 0 3px 10px rgba(0,0,0,.28);
+  animation:ring 1.4s ease-in-out infinite}
+@keyframes ring{0%,100%{box-shadow:inset 0 3px 10px rgba(0,0,0,.28),0 0 0 0 rgba(46,158,79,.45)}
+  50%{box-shadow:inset 0 3px 10px rgba(0,0,0,.28),0 0 0 7px rgba(46,158,79,0)}}
 #diag{white-space:pre-wrap;word-break:break-word;font-size:.82rem;
   background:var(--surface);border:1px solid var(--line);border-radius:12px;
   padding:12px;margin-top:10px;color:var(--ink)}
-.pbtn{width:56px;height:56px;border-radius:50%;flex:0 0 auto;
+.pbtn{width:48px;height:48px;border-radius:50%;flex:0 0 auto;
   border:1px solid var(--line);background:var(--surface);color:var(--ink);
   font-size:1.25rem;display:flex;align-items:center;justify-content:center}
-#play{width:72px;height:72px;background:var(--accent);color:var(--accent-ink);
+#play{width:64px;height:64px;background:var(--accent);color:var(--accent-ink);
   border:none;font-size:1.7rem;box-shadow:var(--shadow)}
 #rate-wrap{display:flex;flex-direction:column;align-items:center;gap:2px;
   color:var(--muted);font-size:.78rem;min-width:76px}
-#rate{width:76px;accent-color:var(--accent);height:32px}
+#rate{width:72px;accent-color:var(--accent);height:28px}
 #font-wrap{display:flex;gap:6px}
-#font-wrap button{width:48px;height:48px;border-radius:50%;
+#font-wrap button{width:44px;height:44px;border-radius:50%;
   border:1px solid var(--line);background:var(--surface);color:var(--ink);
   font-family:Georgia,serif}
 </style>
 </head>
 <body>
-<header>
-  <h1>epub-readalong</h1>
-  <div class="tag">your books,<br>read aloud</div>
-</header>
+<header><h1>epub-readalong</h1></header>
 <main>
   <section id="library-view" aria-label="Library">
-    <div class="shelf-head"><h2>Your shelf</h2></div>
     <p id="shelf-status">Loading your books…</p>
     <button id="resume" hidden></button>
     <ul id="booklist"></ul>
@@ -173,12 +170,11 @@ body.reading #reader-view{display:block}
       <div id="page-label"></div>
       <button id="next-page">Next ›</button>
     </div>
-    <p id="status"></p>
   </section>
 </main>
 
 <div id="player">
-<div id="player-status"><span class="dot"></span><span id="player-status-text">Open a book, then tap ▶</span></div>
+<div id="player-status" class="hidden"><span class="dot"></span><span id="player-status-text"></span></div>
 <div class="inner">
   <div id="font-wrap">
     <button id="font-dec" aria-label="Smaller text">A−</button>
@@ -294,6 +290,10 @@ class SpeechQueue {
     this.onAdvance = opts.onAdvance || (() => {});
     this.onState = opts.onState || (() => {});
     this.onEvent = opts.onEvent || (() => {}); // (type, index, detail)
+    // Optional true pause/resume (audio engine: pause() keeps position
+    // mid-sentence). Without them, pause = cancel + re-speak on resume.
+    this.pauseImpl = opts.pauseImpl || null;
+    this.resumeImpl = opts.resumeImpl || null;
     this.delay = opts.delay || ((fn, ms) => setTimeout(fn, ms));
     this.items = [];
     this.index = -1;
@@ -341,13 +341,22 @@ class SpeechQueue {
   }
   pause() {
     if (this.state !== "playing") return;
-    this.gen++;            // invalidate pending callbacks
-    this.synth.cancel();   // remember this.index; resume re-speaks it
+    if (this.pauseImpl) {
+      this.pauseImpl();    // audio engine: position kept, callbacks live
+    } else {
+      this.gen++;          // invalidate pending callbacks
+      this.synth.cancel(); // remember this.index; resume re-speaks it
+    }
     this._setState("paused");
   }
   resume() {
     if (this.state !== "paused") return;
-    this.playFrom(Math.max(0, this.index));
+    if (this.resumeImpl) {
+      this._setState("playing");
+      this.resumeImpl();   // synchronous play() inside the tap gesture
+    } else {
+      this.playFrom(Math.max(0, this.index));
+    }
   }
   stop() {
     this.gen++;
@@ -360,19 +369,127 @@ class SpeechQueue {
     else this.playFrom(fromIndex || 0);
   }
 }
+
+// ---------- audio-voice fallback engine ----------
+// In-app webviews (e.g. a link opened inside another app) are WebKit
+// but expose NO window.speechSynthesis, so the device voice simply
+// does not exist there. Fallback: fetch each utterance as an MP3 from
+// a free no-key TTS endpoint and play it with an <audio> element
+// (playback needs no CORS). Endpoint verified 2026-12-19: HTTP 200
+// audio/mpeg; hard limit 200 chars per request (201 -> HTTP 400),
+// which our <=200-char utterances already satisfy; longer text is
+// sub-split defensively. Same interface as the synth adapter
+// ({speak,cancel,isBusy}) plus true pause/resume and prefetch.
+// createAudio is injected so node tests can drive a fake element.
+function ttsUrl(text) {
+  return "https://translate.google.com/translate_tts?ie=UTF-8&q=" +
+    encodeURIComponent(text) + "&tl=en&client=tw-ob";
+}
+const AUDIO_ERR = { 1: "audio-aborted", 2: "audio-network",
+  3: "audio-decode", 4: "audio-src-not-supported" };
+class AudioEngine {
+  constructor(opts) {
+    this.createAudio = opts.createAudio;
+    this.urlFor = opts.urlFor || ttsUrl;
+    this.getRate = opts.getRate || (() => 1);
+    this.audio = null;      // the one playing element, reused
+    this.prefetched = null; // {url, audio} warming the next sentence
+    this.current = null;    // utterance object being spoken
+    this.parts = [];        // sub-parts when text > 200 chars
+    this.gen = 0;
+    this.started = false;
+  }
+  isBusy() {
+    return !!(this.audio && !this.audio.paused && !this.audio.ended);
+  }
+  speak(u) {
+    const gen = ++this.gen;
+    this.current = u;
+    this.started = false;
+    this.parts = splitLong(u.text, 190);
+    this._playPart(gen);
+  }
+  _playPart(gen) {
+    if (gen !== this.gen || !this.current) return;
+    const text = this.parts.shift();
+    if (text === undefined) { const u = this.current; this.current = null; u.onend && u.onend(); return; }
+    const url = this.urlFor(text);
+    // Reuse the prefetched element when it matches: its bytes are
+    // already loading, so the sentence starts without a gap.
+    let a;
+    if (this.prefetched && this.prefetched.url === url) {
+      a = this.prefetched.audio; this.prefetched = null;
+    } else a = this.createAudio();
+    if (this.audio && this.audio !== a) { try { this.audio.pause(); } catch {} }
+    this.audio = a;
+    a.preload = "auto";
+    try { a.playbackRate = this.getRate(); } catch {}
+    a.onplaying = () => {
+      if (gen !== this.gen) return;
+      if (!this.started) { this.started = true; this.current && this.current.onstart && this.current.onstart(); }
+      else if (this.current && this.current.onstart) this.current.onstart(); // resume
+    };
+    a.onended = () => { if (gen === this.gen) this._playPart(gen); };
+    a.onerror = () => {
+      if (gen !== this.gen || !this.current) return;
+      const code = a.error && a.error.code;
+      const u = this.current; this.current = null;
+      u.onerror && u.onerror({ error: AUDIO_ERR[code] || ("audio-error-" + code) });
+    };
+    if (a.src !== url) a.src = url;
+    // Synchronous play() inside the tap gesture (iOS rule, same as
+    // speech). A rejected promise (autoplay policy, network) is a
+    // real error and must surface, not vanish.
+    const p = a.play();
+    if (p && p.catch) p.catch((err) => {
+      if (gen !== this.gen || !this.current) return;
+      if (err && err.name === "AbortError") return; // pause/src swap
+      const u = this.current; this.current = null;
+      u.onerror && u.onerror({ error: (err && err.name) || "audio-play-failed" });
+    });
+  }
+  pause() { if (this.audio) { try { this.audio.pause(); } catch {} } }
+  resume() {
+    if (!this.audio) return;
+    try { this.audio.playbackRate = this.getRate(); } catch {}
+    const p = this.audio.play(); // synchronous, inside the tap
+    if (p && p.catch) p.catch((err) => {
+      if (err && err.name === "AbortError") return;
+      if (this.current && this.current.onerror)
+        this.current.onerror({ error: (err && err.name) || "audio-play-failed" });
+    });
+  }
+  cancel() {
+    this.gen++;
+    this.current = null;
+    this.parts = [];
+    if (this.audio) { try { this.audio.pause(); } catch {} }
+  }
+  setRate(r) { if (this.audio) { try { this.audio.playbackRate = r; } catch {} } }
+  prefetch(text) {
+    if (!text) return;
+    const url = this.urlFor(splitLong(text, 190)[0]);
+    if (this.prefetched && this.prefetched.url === url) return;
+    const a = this.createAudio();
+    a.preload = "auto";
+    a.src = url;
+    this.prefetched = { url, audio: a };
+  }
+}
 /*CORE-END*/
 </script>
 
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-19b sync-speech";
+const BUILD = "2026-12-19c audio-voice";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
-  $("status").textContent = m || "";
-  $("player-status-text").textContent = m || "";
-  $("player-status").className = kind || "";
+  const show = kind === "playing" || kind === "error" ||
+    (m && m.startsWith("Paused"));
+  $("player-status-text").textContent = show ? m : "";
+  $("player-status").className = show ? (kind || "paused") : "hidden";
 }
 
 // ---------- IndexedDB cache ----------
@@ -487,7 +604,8 @@ async function parseEpub(buf) {
 // ---------- reader state ----------
 let utterances = [], pages = [], currentPage = 0;
 let bookTitle = "", bookAuthor = "", bookName = "", bookBytes = null;
-let fontScale = parseFloat(localStorage.getItem("readalong:font") || "1") || 1;
+let fontScale = 1;
+try { fontScale = parseFloat(localStorage.getItem("readalong:font") || "1") || 1; } catch {}
 
 function charsPerPage() {
   const page = $("page");
@@ -521,7 +639,7 @@ function renderPage() {
     span.className = "utt" + (i === queue.index && queue.state !== "idle" ? " current" : "");
     span.id = "utt-" + i;
     span.textContent = u.text + " ";
-    span.onclick = () => { if (window.__speechOK) queue.playFrom(i); else setStatus(window.__noSpeechMsg, "error"); };
+    span.onclick = () => queue.playFrom(i);
     p.appendChild(span);
   }
   const first = utterances[idxs[0]];
@@ -555,7 +673,7 @@ async function openBook(buf, name, progress) {
   $("resume").hidden = true;
   showReader();
   renderPage();
-  setStatus(speechOK ? pages.length + " pages · tap ▶ to listen, or tap any sentence" : NO_SPEECH_MSG, speechOK ? "" : "error");
+  setStatus(pages.length + " pages · " + engineName + " · tap ▶ to listen, or tap any sentence");
   await cachePut({ id: CURRENT, title: bookTitle, name: bookName,
     bytes: buf, progress: progress || null, savedAt: Date.now() });
 }
@@ -569,9 +687,21 @@ const synth = (typeof window !== "undefined" && window.speechSynthesis) || null;
 const UtteranceCtor =
   (typeof window !== "undefined" && window.SpeechSynthesisUtterance) || null;
 const speechOK = !!(synth && UtteranceCtor);
-const NO_SPEECH_MSG = "Speech not available in this browser — try Safari";
-window.__speechOK = speechOK;
-window.__noSpeechMsg = NO_SPEECH_MSG;
+// Engine choice: device voice where speechSynthesis exists; audio
+// voice everywhere else. iOS Lockdown Mode strips speechSynthesis
+// even in real Safari, and in-app webviews lack it too — telling
+// that user to "try Safari" (or to weaken Lockdown Mode) is wrong;
+// read-aloud must just work as-is. Lockdown audit: system fonts
+// only (web fonts blocked), IndexedDB/wakeLock/serviceWorker/
+// localStorage all guarded with graceful fallback, no JIT-dependent
+// hot loops (parsing is one-shot), media playback unaffected.
+const engineName = speechOK ? "device voice" : "audio voice";
+const audioEngine = speechOK ? null : new AudioEngine({
+  createAudio: () => new Audio(),
+  getRate: () => parseFloat($("rate").value) || 1,
+});
+window.__speechOK = true; // read-aloud always available now
+window.__engine = engineName;
 let voice = null, voicesCount = 0;
 let lastSpeechEvent = "none yet", lastSpeechError = "";
 let queueRef = null; // set once queue exists; diag runs before that
@@ -586,6 +716,9 @@ function updateDiag() {
   if (!el) return;
   el.textContent =
     "build: " + BUILD + "\n" +
+    "engine: " + engineName +
+    (synth ? "" : " (speechSynthesis missing — likely iOS Lockdown Mode or in-app webview; audio voice needs no settings change)") + "\n" +
+    "userAgent: " + navigator.userAgent + "\n" +
     "speechSynthesis: " + (synth ? "present" : "MISSING") +
     " · utterance ctor: " + (UtteranceCtor ? "present" : "MISSING") + "\n" +
     "voices: " + voicesCount +
@@ -654,23 +787,27 @@ function checkStarted() {
     return;
   }
   noteEvent("watchdog-no-start", queue.index);
-  setStatus("No speech started — check silent switch / volume, or tap ⏸ then ▶", "error");
+  setStatus(speechOK
+    ? "No speech started — check silent switch / volume, or tap ⏸ then ▶"
+    : "No audio started — check silent switch / volume / connection, or tap ⏸ then ▶", "error");
 }
 
 const queue = new SpeechQueue({
-  synth: {
-    speak: (u) => { if (synth) synth.speak(u); },
-    cancel: () => { if (synth) { try { synth.cancel(); } catch {} } },
-    isBusy: () => !!(synth && (synth.speaking || synth.pending)),
-  },
-  makeUtterance: (text) => {
+  synth: speechOK ? {
+    speak: (u) => { synth.speak(u); },
+    cancel: () => { try { synth.cancel(); } catch {} },
+    isBusy: () => !!(synth.speaking || synth.pending),
+  } : audioEngine,
+  pauseImpl: speechOK ? null : () => audioEngine.pause(),
+  resumeImpl: speechOK ? null : () => audioEngine.resume(),
+  makeUtterance: speechOK ? (text) => {
     const u = new UtteranceCtor(text);
     u.rate = parseFloat($("rate").value) || 1;
     u.volume = 1;
     u.lang = "en-US";
     if (voice) u.voice = voice;
     return u;
-  },
+  } : (text) => ({ text }),
   onAdvance: (i) => {
     const u = utterances[i];
     if (u && u.page !== currentPage) { currentPage = u.page; }
@@ -678,9 +815,11 @@ const queue = new SpeechQueue({
     const el = $("utt-" + i);
     if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
     if (queue.state === "playing")
-      setStatus("Reading aloud — sentence " + (i + 1) + " of " +
+      setStatus("Reading aloud (" + engineName + ") — sentence " + (i + 1) + " of " +
         utterances.length, "playing");
     saveProgress(i);
+    // Warm the next sentence's audio while this one plays (no gap).
+    if (audioEngine && utterances[i + 1]) audioEngine.prefetch(utterances[i + 1].text);
   },
   onState: (state, index) => {
     const btn = $("play");
@@ -690,7 +829,7 @@ const queue = new SpeechQueue({
     btn.setAttribute("aria-label", state === "playing" ? "Pause" : "Read aloud");
     if (state === "playing") {
       acquireWakeLock();
-      setStatus("Reading aloud — sentence " + (index + 1) + " of " +
+      setStatus("Reading aloud (" + engineName + ") — sentence " + (index + 1) + " of " +
         utterances.length, "playing");
       armWatchdog();
     } else if (state === "paused") {
@@ -710,7 +849,7 @@ const queue = new SpeechQueue({
     if (type === "start") {
       speechStarted = true;
       clearTimeout(watchdog);
-      setStatus("Reading aloud — sentence " + (index + 1) + " of " +
+      setStatus("Reading aloud (" + engineName + ") — sentence " + (index + 1) + " of " +
         utterances.length, "playing");
     } else if (type === "error") {
       setStatus("Speech error: " + detail + " (sentence " + (index + 1) + ")", "error");
@@ -789,20 +928,12 @@ async function listBooks() {
       const t = document.createElement("span");
       t.className = "t"; t.textContent = prettyName(book.name);
       btn.appendChild(t);
-      const m = document.createElement("span");
-      m.className = "m";
-      m.textContent = book.size
-        ? (book.size > 1048576
-            ? (book.size / 1048576).toFixed(1) + " MB"
-            : Math.round(book.size / 1024) + " KB") + " · tap to open"
-        : "Tap to open";
-      btn.appendChild(m);
       btn.onclick = () => openFromDrive(book);
       li.appendChild(btn);
       list.appendChild(li);
     }
     $("shelf-status").textContent = books.length
-      ? books.length + (books.length === 1 ? " book" : " books") + " on your shelf"
+      ? ""
       : "No books yet — drop EPUBs into the epub-library folder in Drive.";
   } catch (err) {
     $("shelf-status").textContent = "Couldn't load your shelf: " + err.message;
@@ -825,7 +956,6 @@ async function openFromDrive(book) {
 
 // ---------- wiring ----------
 $("play").onclick = () => {
-  if (!speechOK) { setStatus(NO_SPEECH_MSG, "error"); return; }
   if (!utterances.length) return;
   if (queue.state === "idle") {
     const firstOnPage = (pages[currentPage] || [0])[0];
@@ -834,11 +964,8 @@ $("play").onclick = () => {
       ? queue.index : firstOnPage));
   } else queue.toggle();
 };
-$("prev-utt").onclick = () => { if (!speechOK) { setStatus(NO_SPEECH_MSG, "error"); return; } queue.playFrom(Math.max(0, queue.index - 1)); };
-$("next-utt").onclick = () => {
-  if (!speechOK) { setStatus(NO_SPEECH_MSG, "error"); return; }
-  queue.playFrom(Math.min(utterances.length - 1, queue.index + 1));
-};
+$("prev-utt").onclick = () => queue.playFrom(Math.max(0, queue.index - 1));
+$("next-utt").onclick = () => queue.playFrom(Math.min(utterances.length - 1, queue.index + 1));
 $("prev-page").onclick = () => {
   if (currentPage > 0) { currentPage--; renderPage(); window.scrollTo(0, 0); }
 };
@@ -853,7 +980,8 @@ $("back").onclick = () => {
   window.scrollTo(0, 0);
 };
 $("rate").onchange = () => {
-  if (speechOK && queue.state === "playing") queue.playFrom(queue.index);
+  if (audioEngine) audioEngine.setRate(parseFloat($("rate").value) || 1);
+  else if (queue.state === "playing") queue.playFrom(queue.index);
 };
 function setFont(scale) {
   fontScale = Math.max(0.85, Math.min(1.45, scale));
