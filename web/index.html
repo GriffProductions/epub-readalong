@@ -2,113 +2,340 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>epub-readalong</title>
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#faf6ee">
+<meta name="theme-color" content="#f7f1e5">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="apple-touch-icon" href="icon.svg">
 <style>
-  :root{--paper:#faf6ee;--paper2:#f3ead9;--ink:#2b2118;--muted:#7a6a58;--accent:#8a5a2b;--accent2:#b07d3c;--card:#fffdf7;--line:#e3d5bd;--hl:#f7df9a;--shadow:0 10px 30px rgba(80,55,20,.14)}
-  @media (prefers-color-scheme:dark){:root{--paper:#171310;--paper2:#201913;--ink:#eadfc9;--muted:#a89377;--accent:#d9a45b;--accent2:#e8bc7d;--card:#241c15;--line:#3d2f21;--hl:#5a431c;--shadow:0 10px 30px rgba(0,0,0,.45)}}
-  *{box-sizing:border-box} body{margin:0;background:linear-gradient(180deg,var(--paper2),var(--paper) 220px);color:var(--ink);font-family:system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
-  header{max-width:760px;margin:0 auto;padding:28px 20px 6px;text-align:center}
-  header h1{font-family:Georgia,'Times New Roman',serif;font-weight:500;font-size:2rem;letter-spacing:.02em;margin:0}
-  header p{color:var(--muted);margin:.35rem 0 0;font-size:.95rem}
-  main.wrap{max-width:760px;margin:0 auto;padding:16px 16px 120px}
-  section.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:18px;margin:14px 0}
-  section.panel h2{font-family:Georgia,serif;font-weight:500;margin:0 0 4px;font-size:1.25rem}
-  .hint{color:var(--muted);font-size:.9rem;margin:.25rem 0 .75rem}
-  .row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
-  input[type=url]{flex:1 1 240px;padding:.7rem .8rem;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);font-size:1rem}
-  button{appearance:none;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:999px;padding:.65rem 1.05rem;font-size:1rem;cursor:pointer}
-  button:active{transform:scale(.98)} button:disabled{opacity:.4}
-  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
-  #booklist{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
-  #booklist li button{width:100%;height:100%;text-align:left;border-radius:14px;padding:16px 14px;background:linear-gradient(160deg,var(--paper),var(--paper2));border-left:5px solid var(--accent2);font-family:Georgia,serif;font-size:1.02rem;line-height:1.35;min-height:104px}
-  #booklist .size{display:block;font-family:system-ui,sans-serif;color:var(--muted);font-size:.8rem;margin-top:.5rem}
-  #restore{width:100%;margin-top:10px}
-  details.local{margin-top:14px;color:var(--muted);font-size:.9rem}
-  #reader{background:var(--card);border:1px solid var(--line);border-radius:6px 18px 18px 6px;box-shadow:var(--shadow);padding:34px 30px;min-height:52vh}
-  #page{font-family:Georgia,'Iowan Old Style','Times New Roman',serif;font-size:1.22rem;line-height:1.75;max-width:36em;margin:0 auto}
-  #page:empty::before{content:'Choose a book from your shelf above, and it will open here.';color:var(--muted);font-style:italic}
-  .utt{border-radius:.25em;padding:.05em 0;transition:background .25s}
-  .utt.current{background:var(--hl);box-shadow:0 0 0 3px var(--hl)}
-  #status{text-align:center;color:var(--muted);font-size:.9rem;margin:14px 0 0;font-family:Georgia,serif;font-style:italic}
-  #progresswrap{height:6px;background:var(--paper2);border-radius:99px;overflow:hidden;margin-top:10px}
-  #progress{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .4s}
-  #player{position:fixed;left:0;right:0;bottom:0;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
-  #player .inner{max-width:760px;margin:0 auto;display:flex;align-items:center;gap:.55rem;justify-content:center;flex-wrap:wrap}
-  #play{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700;padding:.8rem 1.5rem;font-size:1.05rem}
-  #player label{color:var(--muted);font-size:.85rem;display:flex;align-items:center;gap:.4rem}
-  input[type=range]{accent-color:var(--accent);width:110px}
+:root{
+  --bg:#f7f1e5;--surface:#fffdf8;--ink:#292019;--muted:#7d6f5e;
+  --accent:#8a5426;--accent-ink:#fff;--line:#e4d7c1;--hl:#f6dc9b;
+  --shadow:0 12px 32px rgba(84,58,24,.13);--radius:18px;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#161210;--surface:#221b16;--ink:#eee2cf;--muted:#aa987f;
+    --accent:#d99e57;--accent-ink:#241708;--line:#3b2f23;--hl:#5c441c;
+    --shadow:0 12px 32px rgba(0,0,0,.5)}
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;overflow-x:hidden}
+body{background:var(--bg);color:var(--ink);
+  font-family:-apple-system,system-ui,"Segoe UI",sans-serif;
+  -webkit-text-size-adjust:100%;touch-action:manipulation}
+button{font:inherit;touch-action:manipulation;cursor:pointer}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.35;pointer-events:none}
+
+header{max-width:720px;margin:0 auto;padding:22px 20px 4px;
+  display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+header h1{font-family:Georgia,"Iowan Old Style",serif;font-size:1.55rem;
+  font-weight:600;margin:0;letter-spacing:.01em}
+header .tag{color:var(--muted);font-size:.85rem;text-align:right}
+main{max-width:720px;margin:0 auto;padding:12px 16px 150px}
+
+/* ---- shelf ---- */
+.shelf-head{display:flex;align-items:center;justify-content:space-between;margin:10px 2px}
+.shelf-head h2{font-family:Georgia,serif;font-weight:600;font-size:1.2rem;margin:0}
+#shelf-status{color:var(--muted);font-size:.9rem;margin:0 2px 12px;min-height:1.2em}
+#booklist{list-style:none;margin:0;padding:0;display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:14px}
+.book{display:flex;flex-direction:column;align-items:flex-start;gap:6px;
+  width:100%;min-height:148px;text-align:left;padding:18px 16px 14px;
+  background:linear-gradient(155deg,var(--surface),var(--bg));
+  border:1px solid var(--line);border-left:6px solid var(--accent);
+  border-radius:6px 14px 14px 6px;box-shadow:var(--shadow);color:var(--ink)}
+.book .t{font-family:Georgia,serif;font-size:1.08rem;line-height:1.3;font-weight:600}
+.book .a{color:var(--muted);font-size:.88rem;font-style:italic}
+.book .m{margin-top:auto;color:var(--muted);font-size:.8rem}
+#resume{width:100%;min-height:52px;margin:0 0 14px;border-radius:14px;
+  border:1px solid var(--accent);background:var(--surface);color:var(--accent);
+  font-weight:700;font-size:1rem}
+details.settings{margin-top:22px;color:var(--muted);font-size:.9rem}
+details.settings summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.settings .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.settings input[type=url]{flex:1 1 220px;min-height:48px;padding:10px 12px;
+  border:1px solid var(--line);border-radius:12px;background:var(--surface);
+  color:var(--ink);font-size:16px}
+.settings button{min-height:48px;padding:10px 16px;border-radius:12px;
+  border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+
+/* ---- reader ---- */
+#reader-view{display:none}
+body.reading #library-view{display:none}
+body.reading #reader-view{display:block}
+#back{min-height:44px;padding:8px 4px;border:none;background:none;
+  color:var(--accent);font-weight:600;font-size:1rem}
+#book-title{font-family:Georgia,serif;font-size:1.35rem;font-weight:600;
+  margin:2px 0 0;line-height:1.25}
+#book-author{color:var(--muted);font-style:italic;margin:3px 0 14px}
+#page-card{background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--radius);box-shadow:var(--shadow);
+  padding:28px 24px 22px;min-height:56dvh}
+#chapter{font-family:Georgia,serif;text-align:center;color:var(--accent);
+  font-size:.95rem;letter-spacing:.14em;text-transform:uppercase;
+  margin:0 0 18px;min-height:1.2em}
+#page{font-family:Georgia,"Iowan Old Style","Times New Roman",serif;
+  font-size:1.19rem;line-height:1.72}
+#page p{margin:0 0 1em;text-align:left}
+#page p.heading{font-weight:700;font-size:1.12em;text-align:center;margin:1.2em 0 .8em}
+.utt{border-radius:.3em;padding:.04em .02em;cursor:pointer}
+.utt.current{background:var(--hl);box-shadow:0 0 0 3px var(--hl)}
+#pagebar{display:flex;align-items:center;justify-content:space-between;
+  gap:10px;margin-top:16px}
+#pagebar button{min-width:96px;min-height:52px;border-radius:14px;
+  border:1px solid var(--line);background:var(--surface);color:var(--ink);
+  font-weight:600}
+#page-label{color:var(--muted);font-size:.92rem;text-align:center}
+#progresswrap{height:6px;background:var(--line);border-radius:99px;
+  overflow:hidden;margin-top:14px}
+#progress{height:100%;width:0;background:var(--accent);transition:width .35s}
+#status{text-align:center;color:var(--muted);font-size:.9rem;margin:12px 0 0;min-height:1.3em}
+
+/* ---- player ---- */
+#player{position:fixed;left:0;right:0;bottom:0;z-index:10;
+  background:color-mix(in srgb,var(--surface) 94%,transparent);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border-top:1px solid var(--line);
+  padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+#player .inner{max-width:720px;margin:0 auto;display:flex;
+  align-items:center;justify-content:center;gap:14px}
+.pbtn{width:56px;height:56px;border-radius:50%;flex:0 0 auto;
+  border:1px solid var(--line);background:var(--surface);color:var(--ink);
+  font-size:1.25rem;display:flex;align-items:center;justify-content:center}
+#play{width:72px;height:72px;background:var(--accent);color:var(--accent-ink);
+  border:none;font-size:1.7rem;box-shadow:var(--shadow)}
+#rate-wrap{display:flex;flex-direction:column;align-items:center;gap:2px;
+  color:var(--muted);font-size:.78rem;min-width:76px}
+#rate{width:76px;accent-color:var(--accent);height:32px}
+#font-wrap{display:flex;gap:6px}
+#font-wrap button{width:48px;height:48px;border-radius:50%;
+  border:1px solid var(--line);background:var(--surface);color:var(--ink);
+  font-family:Georgia,serif}
 </style>
 </head>
 <body>
-<header><h1>epub-readalong</h1><p>Your books, read aloud — page by page.</p></header>
-<main class="wrap">
-<section class="panel" id="library" aria-label="Drive library">
-  <h2>Your shelf</h2>
-  <p class="hint" id="library-hint"></p>
-  <div class="row">
-    <input type="url" id="endpoint" placeholder="Apps Script /exec URL" autocomplete="off">
-    <button id="save-endpoint">Save</button>
-    <button id="list-books" class="primary">List books</button>
-  </div>
-  <ul id="booklist"></ul>
-  <button id="restore" hidden>Resume cached book</button>
-  <details class="local"><summary>Open a file from this device instead</summary>
-    <p><input type="file" id="file" accept=".epub,application/epub+zip"></p>
-  </details>
-</section>
-<section id="reader"><main id="page"></main>
-  <div id="progresswrap"><div id="progress"></div></div>
-  <p id="status">Pick a book from your Drive shelf.</p>
-</section>
+<header>
+  <h1>epub-readalong</h1>
+  <div class="tag">your books,<br>read aloud</div>
+</header>
+<main>
+  <section id="library-view" aria-label="Library">
+    <div class="shelf-head"><h2>Your shelf</h2></div>
+    <p id="shelf-status">Loading your books…</p>
+    <button id="resume" hidden></button>
+    <ul id="booklist"></ul>
+    <details class="settings">
+      <summary>Settings</summary>
+      <div class="row">
+        <input type="url" id="endpoint" placeholder="Drive library endpoint URL" autocomplete="off">
+        <button id="save-endpoint">Save</button>
+        <button id="list-books">Refresh shelf</button>
+      </div>
+      <div class="row">
+        <label>Open a file from this device
+          <input type="file" id="file" accept=".epub,application/epub+zip">
+        </label>
+      </div>
+    </details>
+  </section>
+
+  <section id="reader-view" aria-label="Reader">
+    <button id="back">‹ Shelf</button>
+    <h2 id="book-title"></h2>
+    <p id="book-author"></p>
+    <div id="page-card">
+      <p id="chapter"></p>
+      <div id="page"></div>
+    </div>
+    <div id="progresswrap"><div id="progress"></div></div>
+    <div id="pagebar">
+      <button id="prev-page">‹ Prev</button>
+      <div id="page-label"></div>
+      <button id="next-page">Next ›</button>
+    </div>
+    <p id="status"></p>
+  </section>
 </main>
+
 <div id="player"><div class="inner">
-  <button id="prev" disabled aria-label="Previous page">‹ Page</button>
-  <button id="play" disabled>▶ Read aloud</button>
-  <button id="pause" disabled>⏸ Pause</button>
-  <button id="next" disabled aria-label="Next page">Page ›</button>
-  <label>Rate <input type="range" id="rate" min="0.6" max="2" step="0.1" value="1"></label>
+  <div id="font-wrap">
+    <button id="font-dec" aria-label="Smaller text">A−</button>
+    <button id="font-inc" aria-label="Larger text">A+</button>
+  </div>
+  <button class="pbtn" id="prev-utt" aria-label="Previous sentence" disabled>⏮</button>
+  <button class="pbtn" id="play" aria-label="Read aloud" disabled>▶</button>
+  <button class="pbtn" id="next-utt" aria-label="Next sentence" disabled>⏭</button>
+  <label id="rate-wrap">Speed
+    <input type="range" id="rate" min="0.7" max="1.8" step="0.1" value="1">
+  </label>
 </div></div>
 
 <script>
 "use strict";
-/* epub-readalong web reader.
-   Architecture (decided Dec 19, 2026):
-     - Reader code: static page (GitHub Pages). No build step, no CDN.
-     - Library: EPUBs live in Google Drive, served by a thin Apps Script
-       backend (apps-script/Code.gs) — the reader page itself never runs
-       inside Apps Script's sandboxed iframe.
-     - Current book: raw EPUB bytes + title + progress mark cached in
-       IndexedDB on this device, so reopening the page resumes without
-       re-picking the file. iOS may evict the cache under storage
-       pressure; a cache miss just means pick/fetch the book again.
-   EPUB (zip) -> spine text -> utterances with locator marks -> pages
-   derived from viewport/font -> speechSynthesis queue -> page turn when
-   the spoken utterance crosses a page boundary. Zip entries are inflated
-   with the browser's DecompressionStream.
-   No DRM handling; EPUB files the user possesses only. */
+/* epub-readalong reader.
+   Library: EPUBs in Google Drive via thin Apps Script backend.
+   Reader: static page. Current book cached in IndexedDB.
+   Pipeline: EPUB zip -> spine blocks -> short utterances (<=~200 chars,
+   iOS speech stalls on long ones) -> greedy pages (never empty) ->
+   speech queue, page turns when speech crosses a boundary. */
 
+/*CORE-START*/
+// ---------- pure core: segmentation, pagination, speech queue ----------
+// Kept dependency-free so node tests can extract and exercise it.
+
+const MAX_UTT = 200; // iOS speechSynthesis stalls/drops long utterances
+
+function splitLong(text, max) {
+  max = max || MAX_UTT;
+  if (text.length <= max) return [text];
+  const parts = [];
+  let rest = text;
+  while (rest.length > max) {
+    let cut = -1;
+    // Prefer a clause boundary, then a space, within the window.
+    const window = rest.slice(0, max + 1);
+    for (const sep of ["; ", ": ", ", ", " — ", " – ", " "]) {
+      cut = window.lastIndexOf(sep);
+      if (cut > max * 0.4) { cut += sep.length; break; }
+      cut = -1;
+    }
+    if (cut <= 0) cut = max;
+    parts.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) parts.push(rest);
+  return parts.filter(Boolean);
+}
+
+function segmentText(text) {
+  // Sentence split that does not shatter abbreviations/initials, then
+  // clause-split anything still long. Every result <= ~MAX_UTT chars.
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  const raw = clean.match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*)?(?=\s|$)/g) || [clean];
+  const merged = [];
+  for (const piece of raw) {
+    const t = piece.trim();
+    if (!t) continue;
+    const prev = merged[merged.length - 1];
+    // Re-join fragments split after "Mr." / "J." / "e.g." style endings.
+    if (prev && /(?:\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Prof|Fig|No|vs|etc|e\.g|i\.e)\.|\b[A-Z]\.)$/.test(prev)) {
+      merged[merged.length - 1] = prev + " " + t;
+    } else merged.push(t);
+  }
+  const out = [];
+  for (const s of merged) out.push(...splitLong(s));
+  return out;
+}
+
+// Greedy pagination: fill each page with whole utterances up to the
+// character budget. Guarantees: no empty pages, no skipped pages,
+// every utterance on exactly one page, pages in reading order.
+// A heading starts a fresh page (chapter break) unless page is empty.
+function paginate(utterances, charsPerPage) {
+  const budget = Math.max(200, charsPerPage || 900);
+  const pages = [];
+  let page = [], used = 0;
+  const flush = () => { if (page.length) { pages.push(page); page = []; used = 0; } };
+  utterances.forEach((u, i) => {
+    const len = u.text.length + 1;
+    if (u.heading && page.length && used > budget * 0.25) flush();
+    if (page.length && used + len > budget) flush();
+    u.page = pages.length;
+    page.push(i);
+    used += len;
+  });
+  flush();
+  return pages;
+}
+
+// Speech queue state machine. synth is injected ({speak(u),cancel()})
+// so tests can drive it; makeUtterance(text) returns an object the
+// caller wires onend/onerror onto. Pause = cancel + remember index
+// (iOS Safari pause()/resume() are unreliable); resume re-speaks the
+// current sentence from its start. A generation counter kills stale
+// callbacks from cancelled utterances.
+class SpeechQueue {
+  constructor(opts) {
+    this.synth = opts.synth;
+    this.makeUtterance = opts.makeUtterance;
+    this.onAdvance = opts.onAdvance || (() => {});
+    this.onState = opts.onState || (() => {});
+    this.delay = opts.delay || ((fn, ms) => setTimeout(fn, ms));
+    this.items = [];
+    this.index = -1;
+    this.state = "idle"; // idle | playing | paused
+    this.gen = 0;
+  }
+  setItems(items) { this.items = items; }
+  _setState(s) { this.state = s; this.onState(s, this.index); }
+  playFrom(index) {
+    if (!this.items.length) return;
+    const i = Math.max(0, Math.min(index, this.items.length - 1));
+    const gen = ++this.gen;
+    this.synth.cancel();
+    this.index = i;
+    this._setState("playing");
+    // iOS drops speak() issued in the same tick as cancel(); defer.
+    this.delay(() => { if (gen === this.gen && this.state === "playing") this._speak(i, gen); }, 70);
+  }
+  _speak(i, gen) {
+    if (gen !== this.gen || this.state !== "playing") return;
+    if (i >= this.items.length) { this.index = this.items.length - 1; this._setState("idle"); return; }
+    this.index = i;
+    this.onAdvance(i);
+    const u = this.makeUtterance(this.items[i].text);
+    u.onend = () => { if (gen === this.gen && this.state === "playing") this._speak(i + 1, gen); };
+    u.onerror = (ev) => {
+      if (gen !== this.gen || this.state !== "playing") return;
+      const e = ev && ev.error;
+      if (e === "canceled" || e === "interrupted") return;
+      this.delay(() => { if (gen === this.gen && this.state === "playing") this._speak(i + 1, gen); }, 120);
+    };
+    this.synth.speak(u);
+  }
+  pause() {
+    if (this.state !== "playing") return;
+    this.gen++;            // invalidate pending callbacks
+    this.synth.cancel();   // remember this.index; resume re-speaks it
+    this._setState("paused");
+  }
+  resume() {
+    if (this.state !== "paused") return;
+    this.playFrom(Math.max(0, this.index));
+  }
+  stop() {
+    this.gen++;
+    this.synth.cancel();
+    this._setState("idle");
+  }
+  toggle(fromIndex) {
+    if (this.state === "playing") this.pause();
+    else if (this.state === "paused") this.resume();
+    else this.playFrom(fromIndex || 0);
+  }
+}
+/*CORE-END*/
+</script>
+
+<script>
+"use strict";
 const $ = (id) => document.getElementById(id);
-const setStatus = (msg) => { $("status").textContent = msg; };
+const setStatus = (m) => { $("status").textContent = m || ""; };
 
-// ---------- IndexedDB cache: current book bytes + title + progress ----------
-const DB_NAME = "epub-readalong", DB_VERSION = 1, STORE = "books", CURRENT = "current";
-
+// ---------- IndexedDB cache ----------
+const DB_NAME = "epub-readalong", STORE = "books", CURRENT = "current";
 function openDb() {
   return new Promise((resolve, reject) => {
-    if (!("indexedDB" in window)) { reject(new Error("IndexedDB unavailable")); return; }
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    const req = indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
-
 async function idb(op, arg) {
   const db = await openDb();
   try {
@@ -117,27 +344,23 @@ async function idb(op, arg) {
       const req = tx.objectStore(STORE)[op](arg);
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
-      tx.oncomplete = () => resolve(req.result);
     });
   } finally { db.close(); }
 }
-
-const cacheGet = () => idb("get", CURRENT).catch(() => null);   // miss/evicted -> null
-const cachePut = (record) => idb("put", record).catch(() => {}); // cache is best-effort
+const cacheGet = () => idb("get", CURRENT).catch(() => null);
+const cachePut = (r) => idb("put", r).catch(() => {});
 const cacheClear = () => idb("delete", CURRENT).catch(() => {});
 
-// ---------- minimal zip reader (stored + deflate entries) ----------
+// ---------- zip ----------
 async function unzipEntries(buf) {
   const view = new DataView(buf), bytes = new Uint8Array(buf);
   let eocd = -1;
-  for (let i = buf.byteLength - 22; i >= 0; i--) {
+  for (let i = buf.byteLength - 22; i >= 0; i--)
     if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
-  }
   if (eocd < 0) throw new Error("not a zip/EPUB");
   const count = view.getUint16(eocd + 10, true);
   let off = view.getUint32(eocd + 16, true);
-  const entries = new Map();
-  const dec = new TextDecoder();
+  const entries = new Map(), dec = new TextDecoder();
   for (let n = 0; n < count; n++) {
     if (view.getUint32(off, true) !== 0x02014b50) break;
     const method = view.getUint16(off + 10, true);
@@ -147,15 +370,13 @@ async function unzipEntries(buf) {
     const commentLen = view.getUint16(off + 32, true);
     const localOff = view.getUint32(off + 42, true);
     const name = dec.decode(bytes.subarray(off + 46, off + 46 + nameLen));
-    const lNameLen = view.getUint16(localOff + 26, true);
-    const lExtraLen = view.getUint16(localOff + 28, true);
-    const dataStart = localOff + 30 + lNameLen + lExtraLen;
+    const dataStart = localOff + 30 + view.getUint16(localOff + 26, true)
+      + view.getUint16(localOff + 28, true);
     entries.set(name, { method, data: bytes.subarray(dataStart, dataStart + compSize) });
     off += 46 + nameLen + extraLen + commentLen;
   }
   return entries;
 }
-
 async function entryText(entries, name) {
   const e = entries.get(name);
   if (!e) throw new Error("missing " + name);
@@ -168,18 +389,7 @@ async function entryText(entries, name) {
   throw new Error("unsupported zip method " + e.method);
 }
 
-// ---------- EPUB -> utterances with marks (mirrors the Python package) ----------
-function segment(text) {
-  const out = [], re = /[^.!?…]+[.!?…]+["'”’)\]]*\s*|[^.!?…]+$/g;
-  let m;
-  while ((m = re.exec(text))) {
-    const t = m[0].trim();
-    if (t) out.push({ start: m.index + m[0].indexOf(t), text: t });
-    if (m.index === re.lastIndex) re.lastIndex++;
-  }
-  return out;
-}
-
+// ---------- EPUB -> blocks -> utterances ----------
 async function parseEpub(buf) {
   const entries = await unzipEntries(buf);
   const container = new DOMParser().parseFromString(
@@ -187,306 +397,357 @@ async function parseEpub(buf) {
   const opfPath = container.querySelector("rootfile").getAttribute("full-path");
   const opfDir = opfPath.includes("/") ? opfPath.slice(0, opfPath.lastIndexOf("/") + 1) : "";
   const opf = new DOMParser().parseFromString(await entryText(entries, opfPath), "application/xml");
-  const titleEl = opf.getElementsByTagNameNS("*", "title")[0];
-  const title = titleEl ? titleEl.textContent.trim() : "";
+  const meta = (tag) => {
+    const el = opf.getElementsByTagNameNS("*", tag)[0];
+    return el ? el.textContent.trim() : "";
+  };
   const manifest = {};
-  opf.querySelectorAll("manifest item").forEach(i => manifest[i.getAttribute("id")] = i.getAttribute("href"));
+  opf.querySelectorAll("manifest item").forEach(i =>
+    manifest[i.getAttribute("id")] = i.getAttribute("href"));
   const utterances = [];
-  let global = 0;
-  const spine = [...opf.querySelectorAll("spine itemref")];
-  for (let s = 0; s < spine.length; s++) {
-    const href = opfDir + decodeURIComponent(manifest[spine[s].getAttribute("idref")]);
+  let blockId = 0, chapter = "";
+  for (const ref of opf.querySelectorAll("spine itemref")) {
+    if (ref.getAttribute("linear") === "no") continue;
+    const href = opfDir + decodeURIComponent(manifest[ref.getAttribute("idref")] || "");
     let doc;
     try {
-      doc = new DOMParser().parseFromString(await entryText(entries, href), "application/xhtml+xml");
+      doc = new DOMParser().parseFromString(
+        await entryText(entries, href), "application/xhtml+xml");
     } catch { continue; }
-    const blocks = [...doc.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li,blockquote")]
-      .filter(el => !el.querySelector("p,h1,h2,h3,h4,h5,h6,li,blockquote"));
-    const text = blocks.map(b => b.textContent.replace(/\s+/g, " ").trim())
-                       .filter(Boolean).join("\n\n");
-    for (const u of segment(text)) {
-      utterances.push({ index: utterances.length, text: u.text,
-        mark: { spine_index: s, href, char_start: u.start,
-                char_end: u.start + u.text.length,
-                global_start: global + u.start } });
+    if (!doc.body) continue;
+    doc.querySelectorAll("nav,script,style").forEach(el => el.remove());
+    const blocks = [...doc.body.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,blockquote")]
+      .filter(el => !el.querySelector("h1,h2,h3,h4,h5,h6,p,li,blockquote"));
+    for (const block of blocks) {
+      const text = block.textContent.replace(/\s+/g, " ").trim();
+      if (!text) continue;
+      const heading = /^H[1-6]$/.test(block.tagName);
+      if (heading && text.length <= 90) chapter = text;
+      for (const s of segmentText(text)) {
+        utterances.push({ index: utterances.length, text: s, heading,
+          block: blockId, chapter });
+      }
+      blockId++;
     }
-    global += text.length + 2;
   }
-  if (!utterances.length) throw new Error("no readable text found in spine");
-  return { title, utterances };
-}
-
-// ---------- paging derived from viewport/font ----------
-function charsPerPage() {
-  const page = $("page");
-  const style = getComputedStyle(page);
-  const fontPx = parseFloat(style.fontSize);
-  const linePx = parseFloat(style.lineHeight) || fontPx * 1.6;
-  const charsPerLine = Math.max(20, Math.floor(page.clientWidth / (fontPx * 0.5)));
-  const lines = Math.max(5, Math.floor((window.innerHeight * 0.8) / linePx));
-  return charsPerLine * lines;
+  if (!utterances.length) throw new Error("no readable text found in this EPUB");
+  return { title: meta("title"), author: meta("creator"), utterances };
 }
 
 // ---------- reader state ----------
-let utterances = [], currentPage = 0, speaking = -1, playing = false;
-let speechGen = 0;   // bumped on every speakFrom/cancel; stale utterance
-                     // callbacks (onerror "canceled" from cancel()) check it
-                     // and die instead of advancing a second queue
-let wakeLock = null; // screen wake lock while reading (iOS 16.4+)
-let bookTitle = "", bookName = "", bookBytes = null;
+let utterances = [], pages = [], currentPage = 0;
+let bookTitle = "", bookAuthor = "", bookName = "", bookBytes = null;
+let fontScale = parseFloat(localStorage.getItem("readalong:font") || "1") || 1;
 
-function assignPages() {
-  const cpp = charsPerPage();
-  utterances.forEach(u => u.page = Math.floor(u.mark.global_start / cpp));
-}
-function pageCount() { return utterances.length ? utterances[utterances.length - 1].page + 1 : 0; }
-
-function renderPage() {
+function charsPerPage() {
   const page = $("page");
-  page.innerHTML = "";
-  for (const u of utterances.filter(u => u.page === currentPage)) {
-    const span = document.createElement("span");
-    span.className = "utt" + (u.index === speaking ? " current" : "");
-    span.id = "utt-" + u.index;
-    span.textContent = u.text + " ";
-    span.onclick = () => speakFrom(u.index);
-    page.appendChild(span);
-  }
-  setStatus(`${bookTitle || bookName} · Page ${currentPage + 1} of ${pageCount()}`);
-  $("progress").style.width = (pageCount() ? ((currentPage + 1) / pageCount()) * 100 : 0) + "%";
+  const fontPx = 19 * fontScale;
+  const width = Math.min(page.clientWidth || 340, 640);
+  const charsPerLine = Math.max(24, Math.floor(width / (fontPx * 0.47)));
+  const usableH = Math.max(320, window.innerHeight - 330);
+  const lines = Math.max(10, Math.floor(usableH / (fontPx * 1.72)));
+  return charsPerLine * lines;
 }
-
+function repaginate(keepUtterance) {
+  pages = paginate(utterances, charsPerPage());
+  const anchor = utterances[Math.max(0, Math.min(keepUtterance || 0, utterances.length - 1))];
+  currentPage = anchor ? anchor.page : 0;
+}
+function renderPage() {
+  const pageEl = $("page");
+  pageEl.style.fontSize = (1.19 * fontScale) + "rem";
+  pageEl.innerHTML = "";
+  const idxs = pages[currentPage] || [];
+  let lastBlock = -1, p = null;
+  for (const i of idxs) {
+    const u = utterances[i];
+    if (u.block !== lastBlock || !p) {
+      p = document.createElement("p");
+      if (u.heading) p.className = "heading";
+      pageEl.appendChild(p);
+      lastBlock = u.block;
+    }
+    const span = document.createElement("span");
+    span.className = "utt" + (i === queue.index && queue.state !== "idle" ? " current" : "");
+    span.id = "utt-" + i;
+    span.textContent = u.text + " ";
+    span.onclick = () => queue.playFrom(i);
+    p.appendChild(span);
+  }
+  const first = utterances[idxs[0]];
+  $("chapter").textContent = first && !first.heading ? (first.chapter || "") : "";
+  $("page-label").textContent = "Page " + (currentPage + 1) + " of " + pages.length;
+  $("progress").style.width = pages.length
+    ? (((currentPage + 1) / pages.length) * 100) + "%" : "0";
+  $("prev-page").disabled = currentPage <= 0;
+  $("next-page").disabled = currentPage >= pages.length - 1;
+}
+function showReader() {
+  document.body.classList.add("reading");
+  window.scrollTo(0, 0);
+}
 async function openBook(buf, name, progress) {
+  queue.stop();
   const parsed = await parseEpub(buf);
   utterances = parsed.utterances;
-  bookTitle = parsed.title;
+  bookTitle = parsed.title || name.replace(/\.epub$/i, "");
+  bookAuthor = parsed.author;
   bookName = name || "";
   bookBytes = buf;
-  assignPages();
-  speaking = -1;
+  queue.setItems(utterances);
   const resumeAt = progress && Number.isInteger(progress.utterance)
     ? Math.min(progress.utterance, utterances.length - 1) : 0;
-  currentPage = utterances[resumeAt].page;
-  for (const id of ["play", "pause", "prev", "next"]) $(id).disabled = false;
-  $("restore").hidden = true;
+  queue.index = resumeAt;
+  repaginate(resumeAt);
+  $("book-title").textContent = bookTitle;
+  $("book-author").textContent = bookAuthor;
+  for (const id of ["play", "prev-utt", "next-utt"]) $(id).disabled = false;
+  $("resume").hidden = true;
+  showReader();
   renderPage();
+  setStatus(pages.length + " pages · tap ▶ to listen, or tap any sentence");
   await cachePut({ id: CURRENT, title: bookTitle, name: bookName,
-                   bytes: buf, progress: progress || null, savedAt: Date.now() });
+    bytes: buf, progress: progress || null, savedAt: Date.now() });
 }
 
-// ---------- TTS queue with page-turn events ----------
+// ---------- speech (iOS-aware) ----------
+let voice = null;
+function pickVoice() {
+  const vs = speechSynthesis.getVoices();
+  voice = vs.find(v => /^en[-_]US/i.test(v.lang) && /samantha|ava|allison/i.test(v.name))
+    || vs.find(v => /^en[-_]US/i.test(v.lang))
+    || vs.find(v => /^en/i.test(v.lang)) || null;
+}
+if ("speechSynthesis" in window) {
+  pickVoice();
+  speechSynthesis.onvoiceschanged = pickVoice;
+}
+let wakeLock = null;
 async function acquireWakeLock() {
   try {
     if ("wakeLock" in navigator && !wakeLock) {
       wakeLock = await navigator.wakeLock.request("screen");
       wakeLock.addEventListener("release", () => { wakeLock = null; });
     }
-  } catch { /* wake lock is best-effort; speech still works */ }
+  } catch {}
 }
 function releaseWakeLock() {
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
 }
+
+const queue = new SpeechQueue({
+  synth: {
+    speak: (u) => speechSynthesis.speak(u),
+    cancel: () => speechSynthesis.cancel(),
+  },
+  makeUtterance: (text) => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = parseFloat($("rate").value) || 1;
+    if (voice) u.voice = voice;
+    return u;
+  },
+  onAdvance: (i) => {
+    const u = utterances[i];
+    if (u && u.page !== currentPage) { currentPage = u.page; }
+    renderPage();
+    saveProgress(i);
+  },
+  onState: (state) => {
+    $("play").textContent = state === "playing" ? "⏸" : "▶";
+    $("play").setAttribute("aria-label",
+      state === "playing" ? "Pause" : "Read aloud");
+    if (state === "playing") { acquireWakeLock(); setStatus("Reading aloud…"); }
+    else if (state === "paused") { releaseWakeLock(); setStatus("Paused — tap ▶ to continue"); }
+    else { releaseWakeLock(); }
+  },
+});
+// Long-session stall guard: nudge resume periodically while playing.
+setInterval(() => {
+  if (queue.state === "playing" && speechSynthesis.paused) speechSynthesis.resume();
+}, 8000);
 document.addEventListener("visibilitychange", () => {
-  // iOS drops the wake lock when the page is hidden; re-take it on return
-  // if speech is still running so the screen does not sleep mid-chapter.
-  if (document.visibilityState === "visible" && playing && !speechSynthesis.paused)
+  if (document.visibilityState === "visible" && queue.state === "playing")
     acquireWakeLock();
 });
 
-function speakFrom(index) {
-  const gen = ++speechGen;
-  speechSynthesis.cancel();
-  playing = true;
-  $("pause").textContent = "⏸ Pause";
-  acquireWakeLock();
-  const next = (i) => {
-    if (gen !== speechGen) return;               // superseded queue: stop
-    if (!playing || i >= utterances.length) {
-      playing = false; releaseWakeLock(); return;
-    }
-    const u = utterances[i];
-    speaking = i;
-    if (u.page !== currentPage) currentPage = u.page;  // <-- page turn
-    renderPage();
-    const el = $("utt-" + i);
-    if (el) el.scrollIntoView({ block: "center" });
-    const utter = new SpeechSynthesisUtterance(u.text);
-    utter.rate = parseFloat($("rate").value);
-    utter.onend = () => { if (gen === speechGen) next(i + 1); };
-    utter.onerror = (ev) => {
-      // cancel() fires onerror ("canceled"/"interrupted") on the old
-      // utterance; without the generation check that would advance a
-      // second, competing queue and sentences would double/skip.
-      if (gen !== speechGen) return;
-      if (ev.error === "canceled" || ev.error === "interrupted") return;
-      next(i + 1);
-    };
-    speechSynthesis.speak(utter);
-    saveProgress(i);
-  };
-  next(index);
-}
-
 let lastCacheSave = 0;
 function saveProgress(i, force) {
-  const progress = { utterance: i, mark: utterances[i].mark };
-  try { localStorage.setItem("readalong:progress", JSON.stringify(progress)); } catch {}
-  // The cached record carries the raw EPUB bytes, so rewriting it every
-  // sentence would churn megabytes through IndexedDB. Throttle to every
-  // ~15s of speech (and on pagehide); localStorage above is exact.
+  try { localStorage.setItem("readalong:progress",
+    JSON.stringify({ utterance: i, book: bookName })); } catch {}
   if (bookBytes && (force || Date.now() - lastCacheSave > 15000)) {
     lastCacheSave = Date.now();
-    cachePut({ id: CURRENT, title: bookTitle, name: bookName,
-               bytes: bookBytes, progress, savedAt: Date.now() });
+    cachePut({ id: CURRENT, title: bookTitle, name: bookName, bytes: bookBytes,
+      progress: { utterance: i }, savedAt: Date.now() });
   }
 }
-window.addEventListener("pagehide", () => { if (speaking >= 0) saveProgress(speaking, true); });
+window.addEventListener("pagehide", () => {
+  if (queue.index >= 0) saveProgress(queue.index, true);
+});
 
-// ---------- Drive library via Apps Script endpoint ----------
+// ---------- Drive shelf ----------
 const ENDPOINT_KEY = "readalong:driveEndpoint";
-// Built-in Drive library endpoint: zero setup — the shelf lists on load.
-// A URL saved in the field below overrides this default.
 const DEFAULT_ENDPOINT = "https://script.google.com/macros/s/AKfycbxgN5qtC7eU3oO87tvAvNqZ2l9WEwoSQ1GJueTbTwBYIGi4Ct3QUSN2LzInBJOfzI5h/exec?token=REUfk7ksL1GIYp4wZazCqsgBm88bloP3T7TiWSj7eqI";
-const getEndpoint = () => { try { return localStorage.getItem(ENDPOINT_KEY) || DEFAULT_ENDPOINT; } catch { return DEFAULT_ENDPOINT; } };
-
+const getEndpoint = () => {
+  try { return localStorage.getItem(ENDPOINT_KEY) || DEFAULT_ENDPOINT; }
+  catch { return DEFAULT_ENDPOINT; }
+};
 function endpointUrl(params) {
   const url = new URL(getEndpoint());
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   return url.toString();
 }
-
 async function fetchJson(params) {
   const res = await fetch(endpointUrl(params), { redirect: "follow" });
   const text = await res.text();
   let data;
   try { data = JSON.parse(text); }
-  catch {
-    throw new Error("endpoint did not return JSON (got " + res.status +
-      "). If this is a Google sign-in page, the web app's access setting " +
-      "is blocking the fetch — see docs/drive-library.md.");
-  }
+  catch { throw new Error("library endpoint did not return JSON (HTTP " + res.status + ")"); }
   if (!res.ok || data.error) throw new Error(data.error || ("HTTP " + res.status));
   return data;
 }
-
 function base64ToBuffer(b64) {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes.buffer;
 }
-
+function prettyName(name) {
+  return name.replace(/\.epub$/i, "").replace(/[_-]+/g, " ").trim();
+}
 async function listBooks() {
-  if (!getEndpoint()) { updateLibraryHint(); return; }
-  $("library-hint").textContent = "Listing…";
+  $("shelf-status").textContent = "Loading your books…";
   try {
     const data = await fetchJson({ action: "list" });
+    const books = data.books || [];
     const list = $("booklist");
     list.innerHTML = "";
-    for (const book of data.books || []) {
+    for (const book of books) {
       const li = document.createElement("li");
       const btn = document.createElement("button");
-      btn.innerHTML = "";
-      btn.append(document.createTextNode(book.name.replace(/\.epub$/i, "")));
-      if (book.size) { const sp=document.createElement("span"); sp.className="size"; sp.textContent=Math.round(book.size/1024)+" KB"; btn.appendChild(sp); }
+      btn.className = "book";
+      const t = document.createElement("span");
+      t.className = "t"; t.textContent = prettyName(book.name);
+      btn.appendChild(t);
+      const m = document.createElement("span");
+      m.className = "m";
+      m.textContent = book.size
+        ? (book.size > 1048576
+            ? (book.size / 1048576).toFixed(1) + " MB"
+            : Math.round(book.size / 1024) + " KB") + " · tap to open"
+        : "Tap to open";
+      btn.appendChild(m);
       btn.onclick = () => openFromDrive(book);
       li.appendChild(btn);
       list.appendChild(li);
     }
-    $("library-hint").textContent = (data.books || []).length
-      ? "Tap a book to open it. It will be cached on this device."
-      : "No EPUBs in the Drive folder yet.";
+    $("shelf-status").textContent = books.length
+      ? books.length + (books.length === 1 ? " book" : " books") + " on your shelf"
+      : "No books yet — drop EPUBs into the epub-library folder in Drive.";
   } catch (err) {
-    $("library-hint").textContent = "Library error: " + err.message;
+    $("shelf-status").textContent = "Couldn't load your shelf: " + err.message;
   }
 }
-
 async function openFromDrive(book) {
-  setStatus("Fetching " + book.name + " from Drive…");
+  $("shelf-status").textContent = "Opening " + prettyName(book.name) + "…";
   try {
     const data = await fetchJson({ action: "file", id: book.id });
-    await openBook(base64ToBuffer(data.base64), data.name || book.name, null);
+    let progress = null;
+    try {
+      const local = JSON.parse(localStorage.getItem("readalong:progress") || "null");
+      if (local && local.book === (data.name || book.name)) progress = local;
+    } catch {}
+    await openBook(base64ToBuffer(data.base64), data.name || book.name, progress);
   } catch (err) {
-    setStatus("Could not open from Drive: " + err.message);
+    $("shelf-status").textContent = "Couldn't open that book: " + err.message;
   }
-}
-
-function updateLibraryHint() {
-  $("library-hint").textContent = "Books from your Drive folder list automatically. Paste a different /exec URL to override.";
 }
 
 // ---------- wiring ----------
+$("play").onclick = () => {
+  if (!utterances.length) return;
+  if (queue.state === "idle") {
+    const firstOnPage = (pages[currentPage] || [0])[0];
+    queue.playFrom(Math.max(firstOnPage, queue.index >= 0 &&
+      utterances[queue.index] && utterances[queue.index].page === currentPage
+      ? queue.index : firstOnPage));
+  } else queue.toggle();
+};
+$("prev-utt").onclick = () => queue.playFrom(Math.max(0, queue.index - 1));
+$("next-utt").onclick = () =>
+  queue.playFrom(Math.min(utterances.length - 1, queue.index + 1));
+$("prev-page").onclick = () => {
+  if (currentPage > 0) { currentPage--; renderPage(); window.scrollTo(0, 0); }
+};
+$("next-page").onclick = () => {
+  if (currentPage < pages.length - 1) {
+    currentPage++; renderPage(); window.scrollTo(0, 0);
+  }
+};
+$("back").onclick = () => {
+  queue.stop();
+  document.body.classList.remove("reading");
+  window.scrollTo(0, 0);
+};
+$("rate").onchange = () => {
+  if (queue.state === "playing") queue.playFrom(queue.index);
+};
+function setFont(scale) {
+  fontScale = Math.max(0.85, Math.min(1.45, scale));
+  try { localStorage.setItem("readalong:font", String(fontScale)); } catch {}
+  if (utterances.length) { repaginate(queue.index); renderPage(); }
+}
+$("font-dec").onclick = () => setFont(fontScale - 0.1);
+$("font-inc").onclick = () => setFont(fontScale + 0.1);
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (utterances.length) { repaginate(queue.index); renderPage(); }
+  }, 250);
+});
 $("file").addEventListener("change", async (ev) => {
   const file = ev.target.files[0];
   if (!file) return;
-  setStatus("Loading…");
-  try {
-    await openBook(await file.arrayBuffer(), file.name, null);
-  } catch (err) {
-    setStatus("Could not read EPUB: " + err.message);
-  }
+  try { await openBook(await file.arrayBuffer(), file.name, null); }
+  catch (err) { $("shelf-status").textContent = "Couldn't read that EPUB: " + err.message; }
 });
-$("play").onclick = () =>
-  speakFrom(Math.max(0, utterances.findIndex(u => u.page === currentPage)));
-$("pause").onclick = () => {
-  if (speechSynthesis.paused) {
-    speechSynthesis.resume();
-    $("pause").textContent = "⏸ Pause";
-    acquireWakeLock();
-  } else {
-    speechSynthesis.pause();
-    $("pause").textContent = "▶ Resume";
-    releaseWakeLock();
-  }
-};
-$("prev").onclick = () => { currentPage = Math.max(0, currentPage - 1); renderPage(); };
-$("next").onclick = () => { currentPage = Math.min(pageCount() - 1, currentPage + 1); renderPage(); };
-window.addEventListener("resize", () => { if (utterances.length) { assignPages(); renderPage(); } });
-
 try { $("endpoint").value = localStorage.getItem(ENDPOINT_KEY) || ""; } catch {}
-updateLibraryHint();
-listBooks(); // auto-list the shelf on load, no button press needed
 $("save-endpoint").onclick = () => {
   const value = $("endpoint").value.trim();
   try {
     if (value) { new URL(value); localStorage.setItem(ENDPOINT_KEY, value); }
     else localStorage.removeItem(ENDPOINT_KEY);
   } catch {
-    $("library-hint").textContent = "That is not a valid URL.";
+    $("shelf-status").textContent = "That is not a valid URL.";
     return;
   }
-  updateLibraryHint();
   listBooks();
 };
 $("list-books").onclick = listBooks;
+listBooks();
 
-// PWA: installable to the home screen, reader shell cached for offline.
-// Network-first in sw.js so a new deploy is never masked by a stale shell.
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
-
-// Offer the cached book on load; eviction/miss just leaves the picker.
 (async () => {
   const cached = await cacheGet();
   if (cached && cached.bytes) {
-    const btn = $("restore");
-    btn.textContent = "Resume cached: " + (cached.title || cached.name || "book");
+    const btn = $("resume");
+    btn.textContent = "▶  Continue: " + (cached.title || prettyName(cached.name || "book"));
     btn.hidden = false;
     btn.onclick = async () => {
       try {
-        // localStorage progress is written every sentence; the IndexedDB
-        // copy is throttled. Take whichever is further along.
         let progress = cached.progress;
         try {
           const local = JSON.parse(localStorage.getItem("readalong:progress") || "null");
-          if (local && (!progress || local.utterance > progress.utterance)) progress = local;
+          if (local && local.book === cached.name &&
+              (!progress || local.utterance > progress.utterance)) progress = local;
         } catch {}
         await openBook(cached.bytes, cached.name, progress);
-      } catch (err) {
+      } catch {
         await cacheClear();
         btn.hidden = true;
-        setStatus("Cached book was unreadable and has been cleared — pick or fetch it again.");
+        $("shelf-status").textContent =
+          "Cached book was unreadable and has been cleared.";
       }
     };
   }
