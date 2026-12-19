@@ -17,7 +17,7 @@
  * the folder's Drive URL).
  */
 
-var DRIVE_FOLDER_ID = 'PASTE_YOUR_DRIVE_FOLDER_ID_HERE';
+var DRIVE_FOLDER_ID = '1Geluss_XfVaTHMwYCsi8g82Ryw2WimGG';
 
 // Optional shared secret. Leave '' when the web app access is
 // "Only myself". If you ever widen access (e.g. "Anyone with the link"
@@ -33,7 +33,7 @@ function doGet(e) {
     if (ACCESS_TOKEN && params.token !== ACCESS_TOKEN) {
       return json_({ error: 'unauthorized' });
     }
-    if (DRIVE_FOLDER_ID === 'PASTE_YOUR_DRIVE_FOLDER_ID_HERE') {
+    if (DRIVE_FOLDER_ID === '1Geluss_XfVaTHMwYCsi8g82Ryw2WimGG') {
       return json_({ error: 'DRIVE_FOLDER_ID is not set in Code.gs' });
     }
     if (params.action === 'list') return json_({ books: listBooks_() });

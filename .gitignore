@@ -7,3 +7,5 @@ build/
 *.epub
 marks.json
 .DS_Store
+
+.local/

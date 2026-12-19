@@ -5,46 +5,75 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>epub-readalong</title>
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#1a1a1a">
+<meta name="theme-color" content="#faf6ee">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="apple-touch-icon" href="icon.svg">
 <style>
-  body { font-family: Georgia, serif; margin: 0; padding: 1rem; line-height: 1.6; }
-  #controls, #library { font-family: system-ui, sans-serif; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
-  #library { border: 1px solid #ccc; border-radius: .5rem; padding: .6rem; }
-  #library input[type="url"] { flex: 1 1 16em; }
-  #booklist { flex-basis: 100%; margin: 0; padding-left: 1.2em; }
-  #page { max-width: 38em; margin: 0 auto; font-size: 1.15rem; }
-  .utt { border-radius: .2em; }
-  .utt.current { background: #ffe58a; }
-  button, label, input { font-size: 1rem; }
-  #status, .hint { font-family: system-ui, sans-serif; color: #555; }
-  .hint { flex-basis: 100%; margin: 0; font-size: .9rem; }
+  :root{--paper:#faf6ee;--paper2:#f3ead9;--ink:#2b2118;--muted:#7a6a58;--accent:#8a5a2b;--accent2:#b07d3c;--card:#fffdf7;--line:#e3d5bd;--hl:#f7df9a;--shadow:0 10px 30px rgba(80,55,20,.14)}
+  @media (prefers-color-scheme:dark){:root{--paper:#171310;--paper2:#201913;--ink:#eadfc9;--muted:#a89377;--accent:#d9a45b;--accent2:#e8bc7d;--card:#241c15;--line:#3d2f21;--hl:#5a431c;--shadow:0 10px 30px rgba(0,0,0,.45)}}
+  *{box-sizing:border-box} body{margin:0;background:linear-gradient(180deg,var(--paper2),var(--paper) 220px);color:var(--ink);font-family:system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
+  header{max-width:760px;margin:0 auto;padding:28px 20px 6px;text-align:center}
+  header h1{font-family:Georgia,'Times New Roman',serif;font-weight:500;font-size:2rem;letter-spacing:.02em;margin:0}
+  header p{color:var(--muted);margin:.35rem 0 0;font-size:.95rem}
+  main.wrap{max-width:760px;margin:0 auto;padding:16px 16px 120px}
+  section.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:18px;margin:14px 0}
+  section.panel h2{font-family:Georgia,serif;font-weight:500;margin:0 0 4px;font-size:1.25rem}
+  .hint{color:var(--muted);font-size:.9rem;margin:.25rem 0 .75rem}
+  .row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+  input[type=url]{flex:1 1 240px;padding:.7rem .8rem;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);font-size:1rem}
+  button{appearance:none;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:999px;padding:.65rem 1.05rem;font-size:1rem;cursor:pointer}
+  button:active{transform:scale(.98)} button:disabled{opacity:.4}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  #booklist{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+  #booklist li button{width:100%;height:100%;text-align:left;border-radius:14px;padding:16px 14px;background:linear-gradient(160deg,var(--paper),var(--paper2));border-left:5px solid var(--accent2);font-family:Georgia,serif;font-size:1.02rem;line-height:1.35;min-height:104px}
+  #booklist .size{display:block;font-family:system-ui,sans-serif;color:var(--muted);font-size:.8rem;margin-top:.5rem}
+  #restore{width:100%;margin-top:10px}
+  details.local{margin-top:14px;color:var(--muted);font-size:.9rem}
+  #reader{background:var(--card);border:1px solid var(--line);border-radius:6px 18px 18px 6px;box-shadow:var(--shadow);padding:34px 30px;min-height:52vh}
+  #page{font-family:Georgia,'Iowan Old Style','Times New Roman',serif;font-size:1.22rem;line-height:1.75;max-width:36em;margin:0 auto}
+  #page:empty::before{content:'Choose a book from your shelf above, and it will open here.';color:var(--muted);font-style:italic}
+  .utt{border-radius:.25em;padding:.05em 0;transition:background .25s}
+  .utt.current{background:var(--hl);box-shadow:0 0 0 3px var(--hl)}
+  #status{text-align:center;color:var(--muted);font-size:.9rem;margin:14px 0 0;font-family:Georgia,serif;font-style:italic}
+  #progresswrap{height:6px;background:var(--paper2);border-radius:99px;overflow:hidden;margin-top:10px}
+  #progress{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .4s}
+  #player{position:fixed;left:0;right:0;bottom:0;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
+  #player .inner{max-width:760px;margin:0 auto;display:flex;align-items:center;gap:.55rem;justify-content:center;flex-wrap:wrap}
+  #play{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700;padding:.8rem 1.5rem;font-size:1.05rem}
+  #player label{color:var(--muted);font-size:.85rem;display:flex;align-items:center;gap:.4rem}
+  input[type=range]{accent-color:var(--accent);width:110px}
 </style>
 </head>
 <body>
-<div id="controls">
-  <input type="file" id="file" accept=".epub,application/epub+zip">
+<header><h1>epub-readalong</h1><p>Your books, read aloud — page by page.</p></header>
+<main class="wrap">
+<section class="panel" id="library" aria-label="Drive library">
+  <h2>Your shelf</h2>
+  <p class="hint" id="library-hint"></p>
+  <div class="row">
+    <input type="url" id="endpoint" placeholder="Apps Script /exec URL" autocomplete="off">
+    <button id="save-endpoint">Save</button>
+    <button id="list-books" class="primary">List books</button>
+  </div>
+  <ul id="booklist"></ul>
   <button id="restore" hidden>Resume cached book</button>
+  <details class="local"><summary>Open a file from this device instead</summary>
+    <p><input type="file" id="file" accept=".epub,application/epub+zip"></p>
+  </details>
+</section>
+<section id="reader"><main id="page"></main>
+  <div id="progresswrap"><div id="progress"></div></div>
+  <p id="status">Pick a book from your Drive shelf.</p>
+</section>
+</main>
+<div id="player"><div class="inner">
+  <button id="prev" disabled aria-label="Previous page">‹ Page</button>
   <button id="play" disabled>▶ Read aloud</button>
   <button id="pause" disabled>⏸ Pause</button>
-  <button id="prev" disabled>← Page</button>
-  <button id="next" disabled>Page →</button>
+  <button id="next" disabled aria-label="Next page">Page ›</button>
   <label>Rate <input type="range" id="rate" min="0.6" max="2" step="0.1" value="1"></label>
-  <span id="status">Pick an EPUB you own, or open one from your Drive library below.</span>
-</div>
-
-<section id="library" aria-label="Drive library">
-  <strong>Drive library</strong>
-  <input type="url" id="endpoint" placeholder="Apps Script /exec URL" autocomplete="off">
-  <button id="save-endpoint">Save endpoint</button>
-  <button id="list-books">List books</button>
-  <p class="hint" id="library-hint"></p>
-  <ul id="booklist"></ul>
-</section>
-
-<main id="page"></main>
+</div></div>
 
 <script>
 "use strict";
@@ -223,7 +252,8 @@ function renderPage() {
     span.onclick = () => speakFrom(u.index);
     page.appendChild(span);
   }
-  setStatus(`${bookTitle || bookName} · Page ${currentPage + 1} / ${pageCount()} · ${utterances.length} utterances`);
+  setStatus(`${bookTitle || bookName} · Page ${currentPage + 1} of ${pageCount()}`);
+  $("progress").style.width = (pageCount() ? ((currentPage + 1) / pageCount()) * 100 : 0) + "%";
 }
 
 async function openBook(buf, name, progress) {
@@ -353,7 +383,9 @@ async function listBooks() {
     for (const book of data.books || []) {
       const li = document.createElement("li");
       const btn = document.createElement("button");
-      btn.textContent = book.name + (book.size ? ` (${Math.round(book.size / 1024)} KB)` : "");
+      btn.innerHTML = "";
+      btn.append(document.createTextNode(book.name.replace(/\.epub$/i, "")));
+      if (book.size) { const sp=document.createElement("span"); sp.className="size"; sp.textContent=Math.round(book.size/1024)+" KB"; btn.appendChild(sp); }
       btn.onclick = () => openFromDrive(book);
       li.appendChild(btn);
       list.appendChild(li);

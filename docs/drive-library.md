@@ -18,21 +18,25 @@ other.
 
 ## One-time setup
 
-1. **Drive folder.** Create a folder in Google Drive (e.g.
-   `epub-readalong library`) and put your EPUBs in it. Open the folder
-   and copy its ID from the URL: `drive.google.com/drive/folders/<ID>`.
+1. **Drive folder — done Dec 19, 2026.** Folder `epub-library` exists
+   in Drive (ID `1Geluss_XfVaTHMwYCsi8g82Ryw2WimGG`, already set in
+   `apps-script/Code.gs`), seeded with a sample EPUB so the shelf is
+   not empty. Put your own EPUBs in that folder.
 2. **Apps Script project.** Go to script.google.com → New project.
-   Delete the default code, paste in `apps-script/Code.gs` from this
-   repo, and set `DRIVE_FOLDER_ID` at the top to the folder ID from
-   step 1.
+   Delete the default code and paste in the deploy copy of `Code.gs`
+   (folder ID set, `ACCESS_TOKEN` filled in — kept out of git in
+   `.local/Code.gs` on the build machine; the repo copy has the token
+   blank).
 3. **Deploy as web app.** Deploy → New deployment → type **Web app**.
    - Execute as: **Me**
-   - Who has access: **Only myself**
+   - Who has access: **Anyone with the link** (the token is the lock;
+     see the access-setting catch below)
    - Deploy, authorize when prompted (it needs Drive read access), and
      copy the **/exec URL**.
 4. **Point the reader at it.** Open the reader page, paste the /exec
-   URL into the Drive library panel, tap **Save endpoint** (stored in
-   the browser's localStorage on that device), then **List books**.
+   URL with `?token=<ACCESS_TOKEN>` appended into the Drive library
+   panel, tap **Save** (stored in the browser's localStorage on that
+   device), then **List books**.
 
 ## The access-setting catch (read this before widening anything)
 
