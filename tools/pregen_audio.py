@@ -14,11 +14,16 @@ Pipeline:
        -> per-utterance WAV clips (Piper neural en_US-amy-medium, local;
           edge-tts websocket is blocked by this network's proxy and
           Google Translate voice quality was rejected)
+       -> post-process each clip: trim Piper's built-in silence
+          (measured 2026-12-19: 0.25s lead + 0.44s trail per clip =
+          0.69s median dead air between sentences, the choppiness
+          Griff rejected), loudness-normalize, insert exact natural
+          pauses (0.14s clause / 0.24s sentence / 0.45s paragraph /
+          0.70s heading)
        -> per-chapter AAC (.m4a, 32 kbps mono) via ffmpeg concat
-       -> base64 text files (the GitHub connector snapshot push is
-          UTF-8-only, so binary audio ships as .b64 and the reader
-          decodes it to a Blob) + manifest.json with per-sentence
-          start times.
+       -> ascii85 text files (the GitHub connector snapshot push is
+          UTF-8-only; a85 overhead +25% vs base64 +33%) + manifest
+          with per-sentence start times.
 
 Usage:
   python3 tools/pregen_audio.py book.epub web/audio/<slug> [--bitrate 32k]
@@ -154,6 +159,55 @@ def synth_clip(job):
     return dest
 
 
+def pause_after(utts, i):
+    u = utts[i]
+    if i + 1 >= len(utts):
+        return 0.2
+    if u["heading"]:
+        return 0.70
+    if utts[i + 1]["block"] != u["block"]:
+        return 0.45
+    if u["text"].rstrip('\"\u201d\u2019)]').endswith((",", ";", ":", "\u2014")):
+        return 0.14
+    return 0.24
+
+
+def process_clip(job):
+    """Trim silence, normalize loudness, append exact pause.
+
+    Returns duration seconds (exact from sample count, no ffprobe).
+    """
+    import wave as wavemod
+    import numpy as np
+    src, dest, pause = job
+    dest = Path(dest)
+    with wavemod.open(str(src), "rb") as wf:
+        sr, n = wf.getframerate(), wf.getnframes()
+        x = np.frombuffer(wf.readframes(n), dtype=np.int16).astype(np.float64)
+    nz = np.nonzero(np.abs(x) > 250)[0]
+    if len(nz):
+        a = max(0, nz[0] - int(0.035 * sr))
+        b = min(len(x), nz[-1] + int(0.05 * sr))
+        x = x[a:b]
+    rms = float(np.sqrt(np.mean(x * x))) if len(x) else 0.0
+    if rms > 0:
+        gain = min(1.5, max(0.7, 4300.0 / rms))
+        peak = np.max(np.abs(x)) * gain
+        if peak > 31000:
+            gain *= 31000 / peak
+        x = x * gain
+    fade = min(int(0.004 * sr), len(x) // 2)
+    if fade > 0:
+        ramp = np.linspace(0.0, 1.0, fade)
+        x[:fade] *= ramp
+        x[-fade:] *= ramp[::-1]
+    x = np.concatenate([x, np.zeros(int(pause * sr))])
+    with wavemod.open(str(dest), "wb") as wf:
+        wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(sr)
+        wf.writeframes(np.clip(x, -32768, 32767).astype(np.int16).tobytes())
+    return len(x) / sr
+
+
 def duration(path):
     out = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -183,8 +237,18 @@ def main():
     cache = ROOT / ".local" / "pregen-clips" / (slug + "-piper-amy")
     cache.mkdir(parents=True, exist_ok=True)
     clips = [cache / f"{u['index']:05d}.wav" for u in utts]
-    todo = [(u, c) for u, c in zip(utts, clips)
-            if not (c.exists() and c.stat().st_size > 1000)]
+    def clip_ok(c):
+        # A truncated/empty WAV in cache (found 2026-12-19: one
+        # sentence shipped as silence) must re-synthesize.
+        if not (c.exists() and c.stat().st_size > 1000):
+            return False
+        try:
+            import wave as wavemod
+            with wavemod.open(str(c), "rb") as wf:
+                return wf.getnframes() > wf.getframerate() // 4
+        except Exception:
+            return False
+    todo = [(u, c) for u, c in zip(utts, clips) if not clip_ok(c)]
     print(f"clips: {len(clips) - len(todo)} cached, {len(todo)} to synthesize")
     with concurrent.futures.ProcessPoolExecutor(args.workers) as ex:
         futs = {ex.submit(synth_clip,
@@ -197,8 +261,15 @@ def main():
             if done % 200 == 0:
                 print(f"  synthesized {done}/{len(todo)}", flush=True)
 
-    with concurrent.futures.ThreadPoolExecutor(16) as ex:
-        durations = list(ex.map(duration, clips))
+    # Post-process: trim/normalize/pause into a v2 cache. Cheap
+    # (numpy, no re-synthesis) so pause tuning is a fast re-run.
+    pcache = ROOT / ".local" / "pregen-clips" / (slug + "-piper-amy-v2")
+    pcache.mkdir(parents=True, exist_ok=True)
+    pclips = [pcache / f"{u['index']:05d}.wav" for u in utts]
+    jobs = [(str(c), str(pc), pause_after(utts, u["index"]))
+            for u, c, pc in zip(utts, clips, pclips)]
+    with concurrent.futures.ProcessPoolExecutor(args.workers) as ex:
+        durations = list(ex.map(process_clip, jobs, chunksize=64))
     print(f"total speech: {sum(durations) / 3600:.2f} h")
 
     # Segments: split at CHAPTER headings; front matter is segment 0.
@@ -219,7 +290,7 @@ def main():
             t += durations[i]
         listfile = cache / f"seg{si:02d}.txt"
         listfile.write_text("".join(
-            f"file '{clips[i]}'\n" for i in range(a, b)))
+            f"file '{pclips[i]}'\n" for i in range(a, b)))
         m4a = cache / f"seg{si:02d}.m4a"
         subprocess.run(
             ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
@@ -227,8 +298,8 @@ def main():
              "-ac", "1", "-ar", "24000", "-movflags", "+faststart",
              str(m4a)], check=True)
         real = duration(m4a)
-        b64 = base64.b64encode(m4a.read_bytes()).decode()
-        fname = f"seg{si:02d}.m4a.b64"
+        b64 = base64.a85encode(m4a.read_bytes()).decode()
+        fname = f"seg{si:02d}.m4a.a85"
         (outdir / fname).write_text(b64)
         segments.append({
             "file": fname, "startIndex": a, "endIndex": b - 1,
@@ -237,7 +308,7 @@ def main():
         })
         print(f"seg{si:02d} utts {a}-{b - 1} {real / 60:.1f}min "
               f"{m4a.stat().st_size / 1e6:.2f}MB AAC "
-              f"({len(b64) / 1e6:.2f}MB b64) {utts[a]['chapter'][:50]}")
+              f"({len(b64) / 1e6:.2f}MB a85) {utts[a]['chapter'][:50]}")
 
     def text_hash(i):
         return hashlib.sha256(utts[i]["text"].encode()).hexdigest()[:16]
@@ -245,7 +316,8 @@ def main():
     manifest = {
         "title": title, "author": author,
         "utteranceCount": len(utts),
-        "voice": "Piper neural en_US-amy-medium, pre-generated AAC "
+        "voice": "Piper neural en_US-amy-medium, trimmed/normalized, "
+                 "pre-generated AAC "
                  f"{args.bitrate} mono",
         "samples": {str(i): text_hash(i) for i in
                     [0, len(utts) // 2, len(utts) - 1]},
@@ -254,7 +326,7 @@ def main():
     (outdir / "manifest.json").write_text(json.dumps(manifest))
     total_b64 = sum(len((outdir / s["file"]).read_text()) for s in segments)
     print(f"manifest: {len(segments)} segments, "
-          f"{total_b64 / 1e6:.1f}MB base64 total")
+          f"{total_b64 / 1e6:.1f}MB ascii85 total")
 
 
 if __name__ == "__main__":

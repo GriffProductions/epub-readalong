@@ -278,6 +278,32 @@ function paginate(utterances, charsPerPage) {
   return pages;
 }
 
+function firstIndexOfPage(pages, page) {
+  const idxs = pages[Math.max(0, Math.min(page, pages.length - 1))] || [0];
+  return idxs[0];
+}
+
+// Ascii85 decode (pregen audio ships as text: the repo push route
+// is UTF-8-only; a85 overhead is +25% vs base64's +33%).
+function decodeA85(str) {
+  const clean = str.replace(/\s+/g, "")
+    .replace(/z/g, "!!!!!").replace(/y/g, "     ");
+  const out = new Uint8Array(Math.ceil(clean.length / 5) * 4);
+  let o = 0;
+  for (let i = 0; i < clean.length; i += 5) {
+    const chunk = clean.slice(i, i + 5);
+    let val = 0;
+    for (let j = 0; j < 5; j++)
+      val = val * 85 + ((j < chunk.length ? chunk.charCodeAt(j) : 117) - 33);
+    const n = chunk.length - 1;
+    out[o++] = (val >>> 24) & 255;
+    if (n > 1) out[o++] = (val >>> 16) & 255;
+    if (n > 2) out[o++] = (val >>> 8) & 255;
+    if (n > 3) out[o++] = val & 255;
+  }
+  return out.subarray(0, o);
+}
+
 // Speech queue state machine. synth is injected
 // ({speak(u),cancel(),isBusy()}) so tests can drive it;
 // makeUtterance(text) returns an object the caller wires
@@ -322,6 +348,7 @@ class SpeechQueue {
     // cancel immediately before speak can eat the new utterance.
     if (this.synth.isBusy && this.synth.isBusy()) this.synth.cancel();
     this.consecutiveErrors = 0;
+    this.seekedWhilePaused = false;
     this.index = i;
     this._setState("playing"); // UI flips to Pause before any speech event
     this._speak(i, gen);       // synchronous: still inside the tap gesture
@@ -384,10 +411,11 @@ class SpeechQueue {
   }
   resume() {
     if (this.state !== "paused") return;
-    if (this.resumeImpl) {
+    if (this.resumeImpl && !this.seekedWhilePaused) {
       this._setState("playing");
       this.resumeImpl();   // synchronous play() inside the tap gesture
     } else {
+      this.seekedWhilePaused = false;
       this.playFrom(Math.max(0, this.index));
     }
   }
@@ -400,6 +428,19 @@ class SpeechQueue {
     if (this.state === "playing") this.pause();
     else if (this.state === "paused") this.resume();
     else this.playFrom(fromIndex || 0);
+  }
+  // Page navigation: move the reading position. Playing -> start
+  // speaking there now; paused/idle -> position only, resume/play
+  // starts there (never the stale mid-sentence spot).
+  seekTo(index) {
+    if (!this.items.length) return;
+    const i = Math.max(0, Math.min(index, this.items.length - 1));
+    if (this.state === "playing") { this.playFrom(i); return; }
+    this.gen++;
+    if (this.synth.isBusy && this.synth.isBusy()) this.synth.cancel();
+    this.index = i;
+    this.seekedWhilePaused = true;
+    this.onAdvance(i);
   }
 }
 
@@ -704,8 +745,10 @@ class PregenPlayer {
       if (idx !== this.index) {
         this.index = idx;
         this.onAdvance(idx);
-        // Warm the next chapter near this one's end.
-        if (found >= seg.times.length - 3 &&
+        // Warm the next chapter well before this one ends (90s
+        // out) so chaining and cross-chapter page seeks are
+        // instant, not a multi-MB fetch stall.
+        if (seg.duration - t < 90 &&
             s + 1 < this.manifest.segments.length)
           this.preload(this.manifest.segments[s + 1].startIndex)
             .catch(() => {});
@@ -786,6 +829,29 @@ class PregenPlayer {
     else this.playFrom(fromIndex || 0);
   }
   setRate(r) { try { this.audio.playbackRate = r; } catch {} }
+  // Page navigation: playing -> seek+play there now; paused/idle
+  // -> position the element there (loading the segment if needed)
+  // so resume starts exactly at that sentence.
+  seekTo(index) {
+    if (!this.items.length) return;
+    const i = Math.max(0, Math.min(index, this.items.length - 1));
+    if (this.state === "playing") { this.playFrom(i); return; }
+    this.gen++;
+    this.index = i;
+    this.onAdvance(i);
+    const s = this.segmentFor(i);
+    const place = (url) => {
+      if (this.state === "playing" || this.index !== i) return;
+      this._attach(s, url);
+      const seg = this.manifest.segments[s];
+      try { this.audio.currentTime = seg.times[i - seg.startIndex] + 0.01; }
+      catch {}
+      try { this.audio.pause(); } catch {}
+    };
+    if (s === this.segIdx && this.segUrl) place(this.segUrl);
+    else if (this.ready.has(s)) place(this.ready.get(s));
+    else this.preload(i).then(place).catch(() => {});
+  }
 }
 /*CORE-END*/
 </script>
@@ -793,7 +859,7 @@ class PregenPlayer {
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-19f pregen-aac";
+const BUILD = "2026-12-19g smooth-flow";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -1150,8 +1216,15 @@ let queue = new SpeechQueue({
   } : (text) => ({ text }),
   onAdvance: (i) => {
     const u = utterances[i];
-    if (!continuous && u && u.page !== currentPage) { currentPage = u.page; }
-    if (continuous && $("utt-" + i)) {
+    const pageChanged = !continuous && u && u.page !== currentPage;
+    if (pageChanged) currentPage = u.page;
+    if (!pageChanged && $("utt-" + i)) {
+      // Same page (or All view): move the highlight only. Full
+      // re-render per sentence is wasted work and visible churn.
+      document.querySelectorAll(".utt.current")
+        .forEach(el => el.classList.remove("current"));
+      $("utt-" + i).classList.add("current");
+    } else if (continuous && $("utt-" + i)) {
       // Whole book already in DOM: move the highlight only, no
       // re-render (matters with Lockdown Mode's disabled JIT).
       document.querySelectorAll(".utt.current")
@@ -1260,10 +1333,13 @@ async function tryPregen() {
         if (pregenUrls.has(seg.file)) return pregenUrls.get(seg.file);
         const r = await fetch(base + seg.file);
         if (!r.ok) throw new Error(seg.file + " HTTP " + r.status);
-        const b64 = (await r.text()).trim();
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const t0 = performance.now();
+        const text = await r.text();
+        const bytes = seg.file.endsWith(".a85")
+          ? decodeA85(text)
+          : Uint8Array.from(atob(text.trim()), c => c.charCodeAt(0));
+        logEvent("pregen load " + seg.file + " " +
+          Math.round(performance.now() - t0) + "ms fetch+decode");
         const url = URL.createObjectURL(
           new Blob([bytes], { type: "audio/mp4" }));
         pregenUrls.set(seg.file, url);
@@ -1401,14 +1477,23 @@ $("play").onclick = () => {
 };
 $("prev-utt").onclick = () => queue.playFrom(Math.max(0, queue.index - 1));
 $("next-utt").onclick = () => queue.playFrom(Math.min(utterances.length - 1, queue.index + 1));
-$("prev-page").onclick = () => {
-  if (currentPage > 0) { currentPage--; renderPage(); window.scrollTo(0, 0); }
-};
-$("next-page").onclick = () => {
-  if (currentPage < pages.length - 1) {
-    currentPage++; renderPage(); window.scrollTo(0, 0);
-  }
-};
+// Page turn = reading-position move: audio seeks to the first
+// sentence of the displayed page and continues from there
+// (playing), or is positioned there ready to resume (paused).
+function gotoPage(page) {
+  if (page < 0 || page >= pages.length || page === currentPage) return;
+  currentPage = page;
+  renderPage();
+  window.scrollTo(0, 0);
+  const first = firstIndexOfPage(pages, currentPage);
+  queue.seekTo(first);
+  // Warm the following page's segment too, so the next tap is
+  // instant even across a chapter boundary.
+  if (queue.preload && currentPage + 1 < pages.length)
+    queue.preload(firstIndexOfPage(pages, currentPage + 1)).catch(() => {});
+}
+$("prev-page").onclick = () => gotoPage(currentPage - 1);
+$("next-page").onclick = () => gotoPage(currentPage + 1);
 $("back").onclick = () => {
   queue.stop();
   document.body.classList.remove("reading");

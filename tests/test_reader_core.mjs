@@ -5,8 +5,8 @@ import assert from "node:assert";
 
 const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 const core = html.split("/*CORE-START*/")[1].split("/*CORE-END*/")[0];
-const { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES } =
-  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES };")();
+const { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85 } =
+  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85 };")();
 
 // --- segmentation: the old bug merged a whole chapter into one utterance
 const chapter = "Down the Rabbit-Hole Alice was beginning to get very tired " +
@@ -143,7 +143,7 @@ for (const line of html.split("\n")) {
 }
 assert.ok(!html.includes("Speech not available"), "no no-speech dead end");
 assert.ok(html.includes("audio voice"), "audio-voice fallback wired");
-assert.ok(html.includes("2026-12-19f pregen-aac"), "build marker present");
+assert.ok(html.includes("2026-12-19g smooth-flow"), "build marker present");
 assert.ok(html.includes('id="test-audio"') && html.includes('id="eventlog"'), "audio test + event log present");
 assert.ok(html.includes('<article id="page-card"'), "semantic article for Speak Screen");
 assert.equal(TTS_SOURCES.length, 3, "three-source fallback chain");
@@ -431,5 +431,63 @@ function fakeAudioFactory() {
     String(e[2]).includes("404")), "halt reason is the real error");
   assert.ok(html.includes("audio/alice/"), "pregen book wired");
   assert.ok(html.includes("book audio"), "pregen status label present");
+}
+// --- page navigation seeks audio to the page's first sentence
+{
+  const utts = Array.from({length: 30}, (_, i) => ({ text: "Sentence number " + i + " here." }));
+  const pages = paginate(utts, 120);
+  assert.ok(pages.length > 2, "multi-page fixture");
+  assert.equal(firstIndexOfPage(pages, 1), pages[1][0], "first index of page 2");
+  assert.equal(firstIndexOfPage(pages, 999), pages[pages.length-1][0], "page clamped");
+
+  const manifest = { segments: [
+    { file: "seg00.m4a.a85", startIndex: 0, endIndex: 14, duration: 600,
+      times: Array.from({length:15},(_,i)=>i*40) },
+    { file: "seg01.m4a.a85", startIndex: 15, endIndex: 29, duration: 600,
+      times: Array.from({length:15},(_,i)=>i*40) },
+  ]};
+  const { createAudio } = fakeAudioFactory();
+  const el = createAudio(); el.currentTime = 0;
+  const loaded = [];
+  const player = new PregenPlayer({ audio: el, manifest,
+    loadSegment: async (seg) => { loaded.push(seg.file); return "blob:" + seg.file; },
+    getRate: () => 1 });
+  player.setItems(utts);
+  await player.preload(0);
+  player.playFrom(0);
+  await new Promise(r => setTimeout(r, 0));
+  // Next page while playing: seek+play at that page's first sentence.
+  const target = firstIndexOfPage(pages, 1);
+  const calls = el.playCalls;
+  player.seekTo(target);
+  assert.equal(player.index, target, "page-next moves index to page start");
+  assert.equal(el.playCalls, calls + 1, "page-next plays immediately");
+  assert.ok(Math.abs(el.currentTime - (manifest.segments[0].times[target] + 0.01)) < 0.001,
+    "page-next seeked to page-start timing");
+  // Paused page turn: position only; resume starts there.
+  player.pause();
+  const target2 = firstIndexOfPage(pages, 2);
+  player.seekTo(target2);
+  await new Promise(r => setTimeout(r, 0)); // segment load places it
+  assert.equal(player.state, "paused", "paused page turn stays paused");
+  assert.equal(player.index, target2, "paused page turn moves index");
+  assert.ok(Math.abs(el.currentTime - (manifest.segments[player.segmentFor(target2)].times[target2 - manifest.segments[player.segmentFor(target2)].startIndex] + 0.01)) < 0.001,
+    "paused page turn positions element at page start");
+  player.resume();
+  assert.equal(player.state, "playing", "resume after page turn plays");
+  assert.equal(player.index, target2, "resume keeps page-start index");
+  // Early next-chapter preload: 90s before segment end.
+  player.playFrom(14);
+  await new Promise(r => setTimeout(r, 0));
+  el.currentTime = 520; el.ontimeupdate();
+  await new Promise(r => setTimeout(r, 0));
+  assert.ok(loaded.includes("seg01.m4a.a85"), "next chapter preloaded 80s before end");
+}
+// --- ascii85 decode matches Python base64.a85encode
+{
+  const bytes = decodeA85("!!*-'\"9eu7#RLhG$k3[W&.oNg'GVB\"(`=52*$$(B+<_pR,UFcb-n-Vr/1iJ-0JP==1c70M3&s#]4?Ykm5X@_(6q'R884cEH9MJ8X:f1+h<)lt#=BSg3>[:ZC?t!MSA7]@cBPD3sCi+'.E,fo>FEMbNG^4U^I!pHnJ:W<)KS>/9Ll%\"IN/`jYOHG]iPa.Q$R$jD4S=Q7DTV8*TUnsrdW2ZetXKAY/Yd(L?['d?O\\@K2_]Y2%o^qmn*`5Ta:aN;TJbg\"GZd*^:jeCE.%f\\,!5gtgiEi8N\\UjQ5OekiqBum-X60nF?)@o_%qPq\"ad`r;HWp!!*-'\"9eu7#RLhG$k3[W&.oNg'GVB\"(`=52*$$(B+<_pR,UFcb-n-Vr/1iJ-0JP==1c70M3&s#]4?Ykm5X@_(6q'R884cEH9MJ8X:f1+h<)lt#=BSg3>[:ZC?t!MSA7]@cBPD3sCi+'.E,fo>FEMbNG^4U^I!pHnJ:W<)KS>/9Ll%\"IN/`jYOHG]iPa.Q$R$jD4S=Q7DTV8*TUnsrdW2ZetXKAY/Yd(L?['d?O\\@K2_]Y2%o^qmn*`5Ta:aN;TJbg\"GZd*^:jeCE.%f\\,!5gtgiEi8N\\UjQ5OekiqBum-X60nF?)@o_%qPq\"ad`r;HWp!!*-'\"9eu7#RLhG$k3[W&.oNg'GVB\"(`=52*$$(B+<_pR,UFcb-n-Vr/1iJ-0JP==1c70M3&s#]4?Ykm5X@_(6q'R884cEH9MJ8X:f1+h<)lt#=BSg3>[:ZC?t!MSA7]@cBPD3sCi+'.E,fo>FEMbNG^4U^I!pHnJ:W<)KS>/9Ll%\"IN/`jYOHG]iPa.Q$R$jD4S=Q7DTV8*TUnsrdW2ZetXKAY/Yd(L?['d?O\\@K2_]Y2%o^qmn*`5Ta:aN;TJbg\"GZd*^:jeCE.%f\\,!5gtgiEi8N\\UjQ5OekiqBum-X60nF?)@o_%qPq\"ad`r;HWp");
+  assert.equal(bytes.length, 768, "a85 length");
+  for (let i = 0; i < 768; i++) assert.equal(bytes[i], i % 256, "a85 byte " + i);
+  assert.deepEqual([...decodeA85("9jqo^")], [77, 97, 110, 32], "a85 known vector");
 }
 console.log("reader core: all tests pass");
