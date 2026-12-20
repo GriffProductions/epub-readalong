@@ -22,7 +22,8 @@ Pipeline:
 
 Usage:
   python3 tools/pregen_audio.py book.epub web/audio/<slug> [--bitrate 32k]
-Clips are cached in /tmp/pregen-clips/<slug>/ so re-runs are cheap.
+Clips are cached in .local/pregen-clips/<slug>-piper-amy/ (home disk,
+not /tmp tmpfs) so re-runs are cheap.
 """
 import argparse
 import base64
@@ -168,7 +169,7 @@ def main():
     ap.add_argument("--bitrate", default="32k")
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--model",
-                    default="/tmp/piper-voices/en_US-amy-medium.onnx")
+                    default=str(ROOT / ".local" / "piper-voices" / "en_US-amy-medium.onnx"))
     args = ap.parse_args()
 
     title, author, blocks = extract_blocks(args.epub)
@@ -177,7 +178,9 @@ def main():
           f"{len(utts)} utterances | {sum(len(u['text']) for u in utts)} chars")
 
     slug = Path(args.outdir).name
-    cache = Path("/tmp/pregen-clips") / (slug + "-piper-amy")
+    # Cache on the home disk: /tmp here is a 512MB tmpfs and WAV
+    # clips for a whole book overflow it (learned 2026-12-19).
+    cache = ROOT / ".local" / "pregen-clips" / (slug + "-piper-amy")
     cache.mkdir(parents=True, exist_ok=True)
     clips = [cache / f"{u['index']:05d}.wav" for u in utts]
     todo = [(u, c) for u, c in zip(utts, clips)
