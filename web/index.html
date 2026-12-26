@@ -13,7 +13,7 @@
 :root{
   --bg:#f7f1e5;--surface:#fffdf8;--ink:#292019;--muted:#7d6f5e;
   --accent:#8a5426;--accent-ink:#fff;--line:#e4d7c1;--hl:#f6dc9b;
-  --shadow:0 12px 32px rgba(84,58,24,.13);--radius:18px;
+  --shadow:0 12px 32px rgba(84,58,24,.13);--radius:18px;--player-h:112px;
 }
 @media (prefers-color-scheme:dark){
   :root{--bg:#161210;--surface:#221b16;--ink:#eee2cf;--muted:#aa987f;
@@ -22,6 +22,10 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;overflow-x:hidden}
+/* Griff rule: nothing covers the text. The fixed player reserves
+   real layout space via --player-h (measured in JS); scroll
+   padding keeps any scrolled-to sentence clear of the bar. */
+html{scroll-padding-bottom:calc(var(--player-h) + 20px);scroll-padding-top:12px}
 body{background:var(--bg);color:var(--ink);
   font-family:-apple-system,system-ui,"Segoe UI",sans-serif;
   -webkit-text-size-adjust:100%;touch-action:manipulation}
@@ -33,7 +37,7 @@ header{max-width:720px;margin:0 auto;padding:10px 16px 0;
   display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 header h1{font-family:Georgia,"Iowan Old Style",serif;font-size:1.15rem;
   font-weight:600;margin:0;letter-spacing:.01em}
-main{max-width:760px;margin:0 auto;padding:2px 8px 92px}
+main{max-width:760px;margin:0 auto;padding:2px 8px calc(var(--player-h) + 20px)}
 
 /* ---- shelf ---- */
 #shelf-status{color:var(--muted);font-size:.9rem;margin:0 2px 8px}
@@ -76,7 +80,7 @@ body.reading header{display:none}
 #book-author{color:var(--muted);font-style:italic;font-size:.9rem;margin:1px 0 8px}
 #page-card{background:var(--surface);border:1px solid var(--line);
   border-radius:var(--radius);box-shadow:var(--shadow);
-  padding:12px 14px 10px;min-height:74dvh}
+  padding:12px 14px 10px;min-height:min(74dvh,max(0px,calc(100dvh - var(--player-h) - 132px)))}
 #chapter{font-family:Georgia,serif;text-align:center;color:var(--accent);
   font-size:.95rem;letter-spacing:.14em;text-transform:uppercase;
   margin:0 0 10px}
@@ -84,12 +88,13 @@ body.reading header{display:none}
   font-size:1.19rem;line-height:1.72}
 #page p{margin:0 0 1em;text-align:left}
 #page p.heading{font-weight:700;font-size:1.12em;text-align:center;margin:1.2em 0 .8em}
-.utt{border-radius:.3em;padding:.04em .02em;cursor:pointer}
+.utt{border-radius:.3em;padding:.04em .02em;cursor:pointer;
+  scroll-margin-bottom:calc(var(--player-h) + 20px);scroll-margin-top:16px}
 .utt.current{background:var(--hl);box-shadow:0 0 0 3px var(--hl)}
 .w{border-radius:.25em}
 .w:active,.w.sel{background:var(--hl);box-shadow:0 0 0 2px var(--hl)}
 #defcard{display:none;position:fixed;left:8px;right:8px;z-index:40;
-  bottom:calc(104px + env(safe-area-inset-bottom));max-width:696px;margin:0 auto;
+  bottom:calc(var(--player-h) + 12px);max-width:696px;margin:0 auto;
   background:#1d1d2b;color:#f4f4fa;border:2px solid #6a5cff;border-radius:16px;
   box-shadow:0 18px 48px rgba(0,0,0,.55);padding:10px 14px;max-height:32dvh;overflow-y:auto}
 #defcard.at-top{bottom:auto;top:calc(10px + env(safe-area-inset-top))}
@@ -153,27 +158,35 @@ body.reading header{display:none}
   right:calc(8px + env(safe-area-inset-right));z-index:41;width:44px;height:44px;
   border-radius:50%;border:1px solid var(--line);background:var(--surface);
   color:var(--ink);font-size:1.1rem;opacity:.85}
-body.immersive main{max-width:none;padding:0}
+body.immersive main{max-width:none;padding:0 0 calc(var(--player-h) + 8px)}
+body.immersive.chrome-hidden main{padding-bottom:0}
 body.immersive #back,body.immersive #book-title,body.immersive #book-author,
 body.immersive #progresswrap{display:none}
 body.immersive #page-card{border:none;border-radius:0;box-shadow:none;
-  min-height:100dvh;
+  min-height:calc(100dvh - var(--player-h) - 8px);
   padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
-          calc(96px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
+          18px calc(16px + env(safe-area-inset-left))}
+body.immersive.chrome-hidden #page-card{min-height:100dvh;
+  padding-bottom:calc(18px + env(safe-area-inset-bottom))}
 body.immersive #fs-exit{display:block}
 body.immersive.chrome-hidden #player{transform:translateY(110%);opacity:0;pointer-events:none}
 body.immersive.chrome-hidden #fs-exit{opacity:.25}
 #player{transition:transform .3s ease,opacity .3s ease}
-body.immersive #defcard{bottom:calc(88px + env(safe-area-inset-bottom))}
+body.immersive #defcard{bottom:calc(var(--player-h) + 12px)}
 body.immersive.chrome-hidden #defcard{bottom:calc(16px + env(safe-area-inset-bottom))}
 
 
 /* landscape: readable column, reachable controls */
 @media (orientation:landscape) and (max-height:600px){
-  main{max-width:760px;margin:0 auto;padding:8px 16px 92px}
-  #page-card{min-height:calc(100dvh - 120px);padding:14px 22px}
-  body.immersive main{max-width:860px;padding:0 24px}
-  body.immersive #page-card{min-height:100dvh}
+  main{max-width:760px;margin:0 auto;padding:4px 16px calc(var(--player-h) + 14px)}
+  #back{min-height:32px;padding:2px 4px}
+  #book-title{font-size:1rem}
+  #book-author{display:none}
+  #page-card{min-height:max(0px,calc(100dvh - var(--player-h) - 92px));padding:10px 22px}
+  body.immersive main{max-width:860px;padding:0 24px calc(var(--player-h) + 8px)}
+  body.immersive.chrome-hidden main{padding-bottom:0}
+  body.immersive #page-card{min-height:calc(100dvh - var(--player-h) - 8px)}
+  body.immersive.chrome-hidden #page-card{min-height:100dvh}
   #defcard{left:50%;right:auto;transform:translateX(-50%);width:min(560px,92vw)}
   #player{padding:6px 12px calc(6px + env(safe-area-inset-bottom))}
   h1{font-size:1.2rem}
@@ -1115,7 +1128,15 @@ const $fs = (id) => document.getElementById(id);
    fullscreen; immersive class is the fallback and always applies) ---- */
 let chromeTimer = null;
 function showChrome() {
+  const wasHidden = document.body.classList.contains("chrome-hidden");
   document.body.classList.remove("chrome-hidden");
+  // Bar reappearing must not land on the sentence being read:
+  // shift text up clear of it.
+  if (wasHidden && window.__ensureClearOfPlayer)
+    requestAnimationFrame(() => {
+      const cur = document.querySelector(".utt.current");
+      if (cur) window.__ensureClearOfPlayer(cur);
+    });
   clearTimeout(chromeTimer);
   if (document.body.classList.contains("immersive")) {
     chromeTimer = setTimeout(() => {
@@ -1160,7 +1181,7 @@ $fs("tts-audio").addEventListener("playing", showChrome);
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-26d landscape + cache-bust";
+const BUILD = "2026-12-26e bar-never-covers-text";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -1168,7 +1189,35 @@ function setStatus(m, kind) {
     (m && m.startsWith("Paused"));
   $("player-status-text").textContent = show ? m : "";
   $("player-status").className = show ? (kind || "paused") : "hidden";
+  if (typeof playerHeight === "function") requestAnimationFrame(() => {
+    playerHeight();
+    const cur = document.querySelector(".utt.current");
+    if (cur) ensureClearOfPlayer(cur);
+  });
 }
+
+// ---------- player geometry: bar reserves space, never covers text ----------
+function playerHeight() {
+  const el = $("player");
+  const h = el ? el.offsetHeight : 0;
+  if (h > 0) document.documentElement.style.setProperty("--player-h", h + "px");
+  return h || parseFloat(getComputedStyle(document.documentElement)
+    .getPropertyValue("--player-h")) || 112;
+}
+// Scroll the minimum amount so el is fully above the player bar
+// (or full-height when immersive chrome is auto-hidden).
+function ensureClearOfPlayer(el) {
+  if (!el || !el.getBoundingClientRect) return;
+  const hidden = document.body.classList.contains("chrome-hidden");
+  const limit = window.innerHeight - (hidden ? 8 : playerHeight() + 14);
+  const r = el.getBoundingClientRect();
+  if (r.height > limit - 8) { // sentence taller than clear area: align top
+    if (Math.abs(r.top - 8) > 2) window.scrollBy(0, r.top - 8);
+  } else if (r.bottom > limit) window.scrollBy(0, r.bottom - limit);
+  else if (r.top < 8) window.scrollBy(0, r.top - 8);
+}
+window.__ensureClearOfPlayer = ensureClearOfPlayer;
+window.addEventListener("load", playerHeight);
 
 // ---------- IndexedDB cache ----------
 const DB_NAME = "epub-readalong", STORE = "books", CURRENT = "current";
@@ -1295,9 +1344,17 @@ function charsPerPage() {
   const fontPx = 19 * fontScale;
   const width = Math.min(page.clientWidth || 340, 640);
   const charsPerLine = Math.max(24, Math.floor(width / (fontPx * 0.47)));
-  const usableH = Math.max(320, window.innerHeight - 330);
-  const lines = Math.max(10, Math.floor(usableH / (fontPx * 1.72)));
-  return charsPerLine * lines;
+  // Page must fit in the clear area above the player bar: viewport
+  // minus bar minus title/card chrome. No floor that overflows
+  // landscape — fewer lines per page instead of text under the bar.
+  const card = $("page-card");
+  const immersive = document.body.classList.contains("immersive");
+  let cardTop = immersive ? 0 : (window.innerWidth > window.innerHeight ? 72 : 118);
+  if (card && card.offsetParent !== null)
+    cardTop = Math.max(0, card.getBoundingClientRect().top + window.scrollY);
+  const usableH = window.innerHeight - playerHeight() - cardTop - 58;
+  const lines = Math.max(4, Math.floor(usableH / (fontPx * 1.72)));
+  return Math.floor(charsPerLine * lines * 0.93); // wrap/paragraph slack
 }
 function repaginate(keepUtterance) {
   pages = paginate(utterances, charsPerPage());
@@ -1368,6 +1425,8 @@ async function openBook(buf, name, progress) {
   for (const id of ["play", "prev-utt", "next-utt"]) $(id).disabled = false;
   $("resume").hidden = true;
   showReader();
+  playerHeight();
+  repaginate(resumeAt); // re-measure now the reader (and bar) are laid out
   renderPage();
   setStatus(pages.length + " pages · " + engineName + " · tap ▶ to listen, or tap any sentence");
   tryPregen(); // swap in pre-generated chapter audio if this book has it
@@ -1547,7 +1606,7 @@ let queue = new SpeechQueue({
       $("utt-" + i).classList.add("current");
     } else renderPage();
     const el = $("utt-" + i);
-    if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (el) requestAnimationFrame(() => ensureClearOfPlayer(el));
     if (queue.state === "playing")
       setStatus("Reading aloud (" + engineName + ") — sentence " + (i + 1) + " of " +
         utterances.length, "playing");
@@ -1763,9 +1822,19 @@ async function showDefinition(raw, el) {
   // Place card opposite the tapped word's screen half so it covers
   // the text he is NOT reading; raised clear of the player controls.
   const card = $("defcard");
-  const rect = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-  card.classList.toggle("at-top", !!(rect && rect.top > window.innerHeight / 2));
+  // Reference = active sentence if any (that is what he's reading),
+  // else the tapped word. Card goes on the opposite half, and if
+  // geometry still overlaps (short landscape), flip it.
+  const ref = document.querySelector(".utt.current") || el;
+  const rect = ref && ref.getBoundingClientRect ? ref.getBoundingClientRect() : null;
+  card.classList.toggle("at-top",
+    !!(rect && (rect.top + rect.bottom) / 2 > window.innerHeight / 2));
   card.classList.add("open");
+  if (rect) {
+    const cr = card.getBoundingClientRect();
+    const overlaps = cr.bottom > rect.top && cr.top < rect.bottom;
+    if (overlaps) card.classList.toggle("at-top");
+  }
   if (defTimer) clearTimeout(defTimer);
   defTimer = setTimeout(hideDefinition, 9000);
   try {
@@ -2003,7 +2072,10 @@ let resizeTimer = null;
 window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
-    if (utterances.length) { repaginate(queue.index); renderPage(); }
+    playerHeight();
+    if (utterances.length) { repaginate(queue.index); renderPage();
+      const cur = document.querySelector(".utt.current");
+      if (cur) ensureClearOfPlayer(cur); }
   }, 250);
 });
 $("file").addEventListener("change", async (ev) => {
