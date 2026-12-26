@@ -47,6 +47,11 @@ main{max-width:760px;margin:0 auto;padding:2px 8px 92px}
   border-radius:6px 14px 14px 6px;box-shadow:var(--shadow);color:var(--ink)}
 .book .t{font-family:Georgia,serif;font-size:1.08rem;line-height:1.3;font-weight:600}
 .book .a{color:var(--muted);font-size:.88rem;font-style:italic}
+.lang-head{font-family:Georgia,serif;font-size:1.05rem;margin:20px 2px 10px}
+.book .badge{font-size:.78rem;font-weight:700;color:var(--accent)}
+.book .badge.gen{color:var(--muted);font-weight:500}
+#classics-list{list-style:none;margin:0;padding:0;display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:14px}
 #resume{width:100%;min-height:52px;margin:0 0 14px;border-radius:14px;
   border:1px solid var(--accent);background:var(--surface);color:var(--accent);
   font-weight:700;font-size:1rem}
@@ -173,6 +178,9 @@ body.immersive.chrome-hidden #defcard{bottom:calc(16px + env(safe-area-inset-bot
   <section id="library-view" aria-label="Library">
     <p id="shelf-status">Loading your books…</p>
     <button id="resume" hidden></button>
+    <h2 class="lang-head" style="margin-top:6px">Classics library</h2>
+    <div id="classics"></div>
+    <h2 class="lang-head">Your Drive shelf</h2>
     <ul id="booklist"></ul>
     <details class="settings">
       <summary>Settings</summary>
@@ -233,9 +241,9 @@ body.immersive.chrome-hidden #defcard{bottom:calc(16px + env(safe-area-inset-bot
     <button id="font-dec" aria-label="Smaller text">A−</button>
     <button id="font-inc" aria-label="Larger text">A+</button>
   </div>
-  <button class="pbtn" id="prev-utt" aria-label="Previous sentence" disabled>⏮</button>
+  <button class="pbtn" id="prev-utt" aria-label="Previous page" disabled>⏮</button>
   <button class="pbtn" id="play" aria-label="Read aloud" disabled>▶</button>
-  <button class="pbtn" id="next-utt" aria-label="Next sentence" disabled>⏭</button>
+  <button class="pbtn" id="next-utt" aria-label="Next page" disabled>⏭</button>
   <label id="rate-wrap">Speed
     <input type="range" id="rate" min="0.7" max="1.8" step="0.1" value="1">
   </label>
@@ -1115,7 +1123,7 @@ $("tts-audio").addEventListener("playing", showChrome);
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-25k immersive fullscreen";
+const BUILD = "2026-12-25m classics shelf (35 books)";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -1754,6 +1762,57 @@ $("clear-vocab").onclick = () => {
 };
 refreshVocabBtn();
 
+
+// ---------- built-in classics shelf (35 works, 7 languages) ----------
+// EPUBs ship a85-encoded under books/ (push route is UTF-8-only, same
+// as audio segments); decoded here and opened through parseEpub, so
+// front-matter trimming + definitions apply. Audio badge only where
+// a manifest actually exists; others read now, audio generating.
+const CLASSICS = [{"file": "fr-candide-voltaire.epub.a85", "display": "Candide", "author": "Voltaire", "lang": "fr", "audio": false}, {"file": "fr-carmen-merimee.epub.a85", "display": "Carmen", "author": "Prosper Mérimée", "lang": "fr", "audio": false}, {"file": "fr-le-horla-maupassant.epub.a85", "display": "Le Horla", "author": "Guy de Maupassant", "lang": "fr", "audio": false}, {"file": "fr-lettres-de-mon-moulin-daudet.epub.a85", "display": "Lettres de mon moulin", "author": "Alphonse Daudet", "lang": "fr", "audio": false}, {"file": "fr-un-coeur-simple-flaubert.epub.a85", "display": "Un coeur simple", "author": "Gustave Flaubert", "lang": "fr", "audio": false}, {"file": "es-azul-dario.epub.a85", "display": "Azul…", "author": "Rubén Darío", "lang": "es", "audio": false}, {"file": "es-cuentos-quiroga.epub.a85", "display": "Cuentos de Amor de Locura y de Muerte", "author": "Horacio Quiroga", "lang": "es", "audio": false}, {"file": "es-sombrero-de-tres-picos-alarcon.epub.a85", "display": "El sombrero de tres picos", "author": "Pedro Antonio de Alarcón", "lang": "es", "audio": false}, {"file": "es-lazarillo.epub.a85", "display": "Lazarillo de Tormes", "author": "Anonymous", "lang": "es", "audio": false}, {"file": "es-marianela-galdos.epub.a85", "display": "Marianela", "author": "Benito Pérez Galdós", "lang": "es", "audio": false}, {"file": "it-eh-la-vita-capuana.epub.a85", "display": "Eh! la vita....: Novelle", "author": "Luigi Capuana", "lang": "it", "audio": false}, {"file": "it-fedele-fogazzaro.epub.a85", "display": "Fedele ed altri racconti", "author": "Antonio Fogazzaro", "lang": "it", "audio": false}, {"file": "it-mistero-del-poeta-fogazzaro.epub.a85", "display": "Il mistero del poeta", "author": "Antonio Fogazzaro", "lang": "it", "audio": false}, {"file": "it-pinocchio-collodi.epub.a85", "display": "Pinocchio", "author": "Carlo Collodi", "lang": "it", "audio": false}, {"file": "it-ricordi-deamicis.epub.a85", "display": "Ricordi d'infanzia e di scuola", "author": "Edmondo De Amicis", "lang": "it", "audio": false}, {"file": "pt-amor-de-perdicao-camilo.epub.a85", "display": "Amor de Perdição", "author": "Camilo Castelo Branco", "lang": "pt", "audio": false}, {"file": "pt-dom-casmurro-machado.epub.a85", "display": "Dom Casmurro", "author": "Machado de Assis", "lang": "pt", "audio": false}, {"file": "pt-iracema-alencar.epub.a85", "display": "Iracema", "author": "José Martiniano de Alencar", "lang": "pt", "audio": false}, {"file": "pt-o-cortico-azevedo.epub.a85", "display": "O Cortiço", "author": "Aluísio Azevedo", "lang": "pt", "audio": false}, {"file": "pt-papeis-avulsos-machado.epub.a85", "display": "Papeis Avulsos", "author": "Machado de Assis", "lang": "pt", "audio": false}, {"file": "de-schimmelreiter-storm.epub.a85", "display": "Der Schimmelreiter", "author": "Theodor Storm", "lang": "de", "audio": false}, {"file": "de-judenbuche-droste.epub.a85", "display": "Die Judenbuche", "author": "Annette von Droste-Hülshoff", "lang": "de", "audio": false}, {"file": "de-werther-band1-goethe.epub.a85", "display": "Die Leiden des jungen Werther — Band 1", "author": "Johann Wolfgang von Goethe", "lang": "de", "audio": false}, {"file": "de-werther-band2-goethe.epub.a85", "display": "Die Leiden des jungen Werther — Band 2", "author": "Johann Wolfgang von Goethe", "lang": "de", "audio": false}, {"file": "de-die-verwandlung-kafka.epub.a85", "display": "Die Verwandlung", "author": "Franz Kafka", "lang": "de", "audio": true}, {"file": "de-nachtstuecke-hoffmann.epub.a85", "display": "Nachtstücke", "author": "E. T. A. Hoffmann", "lang": "de", "audio": false}, {"file": "ru-belye-nochi-dostoevsky.epub.a85", "display": "Белые ночи", "author": "Ф. М. Достоевский", "lang": "ru", "audio": false}, {"file": "ru-kapitanskaya-dochka-pushkin.epub.a85", "display": "Капитанская дочка", "author": "Александр Сергеевич Пушкин", "lang": "ru", "audio": false}, {"file": "ru-povesti-belkina-pushkin.epub.a85", "display": "Повести Белкина", "author": "А. С. Пушкин", "lang": "ru", "audio": false}, {"file": "ru-smert-ivana-ilyicha-tolstoy.epub.a85", "display": "Смерть Ивана Ильича", "author": "Л. Н. Толстой", "lang": "ru", "audio": false}, {"file": "ru-shinel-gogol.epub.a85", "display": "Шинель", "author": "Н. В. Гоголь", "lang": "ru", "audio": false}, {"file": "en-christmas-carol-dickens.epub.a85", "display": "A Christmas Carol", "author": "Charles Dickens", "lang": "en", "audio": false}, {"file": "en-alice-carroll.epub.a85", "display": "Alice's Adventures in Wonderland", "author": "Lewis Carroll", "lang": "en", "audio": true}, {"file": "en-jekyll-hyde-stevenson.epub.a85", "display": "Dr. Jekyll and Mr. Hyde", "author": "Robert Louis Stevenson", "lang": "en", "audio": false}, {"file": "en-frankenstein-shelley.epub.a85", "display": "Frankenstein", "author": "Mary Wollstonecraft Shelley", "lang": "en", "audio": false}, {"file": "en-time-machine-wells.epub.a85", "display": "The Time Machine", "author": "H. G. Wells", "lang": "en", "audio": false}];
+const LANG_NAMES = {fr:"Français",es:"Español",it:"Italiano",pt:"Português",de:"Deutsch",ru:"Русский",en:"English"};
+async function openClassic(c) {
+  $("shelf-status").textContent = "Opening " + c.display + "…";
+  try {
+    const res = await fetch("books/" + c.file);
+    if (!res.ok) throw new Error("book HTTP " + res.status);
+    const bytes = decodeA85(await res.text());
+    let progress = null;
+    try {
+      const local = JSON.parse(localStorage.getItem("readalong:progress") || "null");
+      if (local && local.book === c.display + ".epub") progress = local;
+    } catch {}
+    await openBook(bytes.buffer, c.display + ".epub", progress);
+  } catch (err) {
+    $("shelf-status").textContent = "Couldn't open " + c.display + ": " + err.message;
+  }
+}
+function renderClassics() {
+  const box = $("classics"); box.innerHTML = "";
+  let lastLang = "";
+  for (const c of CLASSICS) {
+    if (c.lang !== lastLang) {
+      lastLang = c.lang;
+      const h = document.createElement("h3");
+      h.className = "lang-head"; h.textContent = LANG_NAMES[c.lang] || c.lang;
+      box.appendChild(h);
+      const ul = document.createElement("ul"); ul.id = "classics-list";
+      box.appendChild(ul);
+    }
+    const ul = box.lastChild;
+    const li = document.createElement("li");
+    const btn = document.createElement("button"); btn.className = "book";
+    const t = document.createElement("span"); t.className = "t"; t.textContent = c.display;
+    const a = document.createElement("span"); a.className = "a"; a.textContent = c.author;
+    const b = document.createElement("span");
+    b.className = "badge" + (c.audio ? "" : " gen");
+    b.textContent = c.audio ? "▶ audio ready" : "audio generating — read now";
+    btn.append(t, a, b);
+    btn.onclick = () => openClassic(c);
+    li.appendChild(btn); ul.appendChild(li);
+  }
+}
+renderClassics();
+
 // ---------- Drive shelf ----------
 const ENDPOINT_KEY = "readalong:driveEndpoint";
 const DEFAULT_ENDPOINT = "https://script.google.com/macros/s/AKfycbxgN5qtC7eU3oO87tvAvNqZ2l9WEwoSQ1GJueTbTwBYIGi4Ct3QUSN2LzInBJOfzI5h/exec?token=REUfk7ksL1GIYp4wZazCqsgBm88bloP3T7TiWSj7eqI";
@@ -1833,8 +1892,8 @@ $("play").onclick = () => {
       ? queue.index : firstOnPage));
   } else queue.toggle();
 };
-$("prev-utt").onclick = () => queue.playFrom(Math.max(0, queue.index - 1));
-$("next-utt").onclick = () => queue.playFrom(Math.min(utterances.length - 1, queue.index + 1));
+$("prev-utt").onclick = () => gotoPage(currentPage - 1); // bottom buttons move by PAGE (Griff)
+$("next-utt").onclick = () => gotoPage(currentPage + 1);
 // Page turn = reading-position move: audio seeks to the first
 // sentence of the displayed page and continues from there
 // (playing), or is positioned there ready to resume (paused).

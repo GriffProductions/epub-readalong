@@ -143,7 +143,7 @@ for (const line of html.split("\n")) {
 }
 assert.ok(!html.includes("Speech not available"), "no no-speech dead end");
 assert.ok(html.includes("audio voice"), "audio-voice fallback wired");
-assert.ok(html.includes("2026-12-25k immersive fullscreen"), "build marker present");
+assert.ok(html.includes("2026-12-25m classics shelf (35 books)"), "build marker present");
 assert.ok(html.includes('id="test-audio"') && html.includes('id="eventlog"'), "audio test + event log present");
 assert.ok(html.includes('<article id="page-card"'), "semantic article for Speak Screen");
 assert.equal(TTS_SOURCES.length, 3, "three-source fallback chain");
