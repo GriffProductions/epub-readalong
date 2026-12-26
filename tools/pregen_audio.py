@@ -135,7 +135,7 @@ _FRONT = re.compile(
     r"abbildungsverzeichnis|список иллюстраций|advertencia|advertência|"
     r"noticia|notícia|anmerkungen|notes?|notas|note)\b", re.I)
 _GUT_START = re.compile(r"\*\*\*\s*START OF", re.I)
-_GUT_END = re.compile(r"\*\*\*\s*END OF|project gutenberg (license|licence)", re.I)
+_GUT_END = re.compile(r"\*\*\*\s*END OF|project gutenberg\W{0,3}(license|licence)", re.I)
 
 
 def _is_ch1(block):
