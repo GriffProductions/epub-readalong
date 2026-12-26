@@ -1144,7 +1144,7 @@ $fs("tts-audio").addEventListener("playing", showChrome);
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-26b def-pause + playback fix";
+const BUILD = "2026-12-26c audio cache-bust by manifest";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -1635,7 +1635,9 @@ async function tryPregen() {
       manifest,
       loadSegment: async (seg) => {
         if (pregenUrls.has(base + seg.file)) return pregenUrls.get(base + seg.file);
-        const r = await fetch(base + seg.file + "?v=" + BUILD);
+        const r = await fetch(base + seg.file + "?v=" + BUILD + "-" +
+          manifest.utteranceCount + "-" +
+          manifest.segments.reduce((a,x)=>a+(x.bytes||0),0));
         if (!r.ok) throw new Error(seg.file + " HTTP " + r.status);
         const t0 = performance.now();
         const text = await r.text();
