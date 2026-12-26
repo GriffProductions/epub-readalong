@@ -770,6 +770,9 @@ class PregenPlayer {
       this._seekAndPlay(i, gen); // preloaded: still synchronous
     } else {
       this.onLog("pregen loading segment " + s + " for sentence " + (i + 1));
+      // Prime/unlock the element inside the tap gesture so the
+      // later async play() is allowed on iOS.
+      try { const a=this.audio; if (a.paused) { a.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA="; const pp=a.play(); if(pp&&pp.catch)pp.catch(()=>{}); } } catch {}
       this.preload(i).then((url) => {
         if (gen !== this.gen || this.state !== "playing") return;
         this._attach(s, url);
@@ -1091,6 +1094,7 @@ function trimFrontMatter(blocks, title) {
 
 /*CORE-END*/
 
+const $fs = (id) => document.getElementById(id);
 /* ---- immersive/fullscreen (iOS iPhone Safari has no element
    fullscreen; immersive class is the fallback and always applies) ---- */
 let chromeTimer = null;
@@ -1099,7 +1103,7 @@ function showChrome() {
   clearTimeout(chromeTimer);
   if (document.body.classList.contains("immersive")) {
     chromeTimer = setTimeout(() => {
-      if (!$("tts-audio").paused) document.body.classList.add("chrome-hidden");
+      if (!$fs("tts-audio").paused) document.body.classList.add("chrome-hidden");
     }, 3500);
   }
 }
@@ -1107,6 +1111,7 @@ let wasFullscreen = false;
 async function enterImmersive() {
   if (document.body.classList.contains("immersive")) return exitImmersive();
   document.body.classList.add("immersive"); // unconditional: visible toggle
+  $fs("fs-toggle").textContent = "⛶ On";
   showChrome();
   try {
     if (document.documentElement.requestFullscreen)
@@ -1115,11 +1120,12 @@ async function enterImmersive() {
 }
 async function exitImmersive() {
   document.body.classList.remove("immersive", "chrome-hidden");
+  $fs("fs-toggle").textContent = "⛶ Full";
   clearTimeout(chromeTimer);
   try { if (document.fullscreenElement) await document.exitFullscreen(); } catch (e) {}
 }
-$("fs-toggle").onclick = enterImmersive;
-$("fs-exit").onclick = exitImmersive;
+$fs("fs-toggle").onclick = enterImmersive;
+$fs("fs-exit").onclick = exitImmersive;
 document.addEventListener("fullscreenchange", () => {
   if (document.fullscreenElement) wasFullscreen = true;
   else if (wasFullscreen) { // only a real fullscreen exit leaves immersive
@@ -1131,14 +1137,14 @@ document.addEventListener("fullscreenchange", () => {
 document.addEventListener("pointerdown", () => {
   if (document.body.classList.contains("immersive")) showChrome();
 }, true);
-$("tts-audio").addEventListener("pause", showChrome);
-$("tts-audio").addEventListener("playing", showChrome);
+$fs("tts-audio").addEventListener("pause", showChrome);
+$fs("tts-audio").addEventListener("playing", showChrome);
 </script>
 
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-25p shelf visual + cache bust";
+const BUILD = "2026-12-26a playback+fullscreen fix";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -1612,7 +1618,7 @@ async function tryPregen() {
   pregenInfo = base ? "loading " + base : "none for this book";
   if (!base) { updateDiag(); return; }
   try {
-    const res = await fetch(base + "manifest.json");
+    const res = await fetch(base + "manifest.json?v=" + BUILD, {cache:"no-store"});
     if (!res.ok) throw new Error("manifest HTTP " + res.status);
     const manifest = await res.json();
     if (manifest.utteranceCount !== utterances.length)
@@ -1628,8 +1634,8 @@ async function tryPregen() {
       audio: $("tts-audio"),
       manifest,
       loadSegment: async (seg) => {
-        if (pregenUrls.has(seg.file)) return pregenUrls.get(seg.file);
-        const r = await fetch(base + seg.file);
+        if (pregenUrls.has(base + seg.file)) return pregenUrls.get(base + seg.file);
+        const r = await fetch(base + seg.file + "?v=" + BUILD);
         if (!r.ok) throw new Error(seg.file + " HTTP " + r.status);
         const t0 = performance.now();
         const text = await r.text();
@@ -1640,7 +1646,7 @@ async function tryPregen() {
           Math.round(performance.now() - t0) + "ms fetch+decode");
         const url = URL.createObjectURL(
           new Blob([bytes], { type: "audio/mp4" }));
-        pregenUrls.set(seg.file, url);
+        pregenUrls.set(base + seg.file, url);
         logEvent("pregen fetched " + seg.file + " (" +
           Math.round(bytes.length / 1024) + "KB AAC)");
         return url;
