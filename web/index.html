@@ -33,7 +33,7 @@ header{max-width:720px;margin:0 auto;padding:10px 16px 0;
   display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 header h1{font-family:Georgia,"Iowan Old Style",serif;font-size:1.15rem;
   font-weight:600;margin:0;letter-spacing:.01em}
-main{max-width:720px;margin:0 auto;padding:6px 14px 104px}
+main{max-width:760px;margin:0 auto;padding:2px 8px 92px}
 
 /* ---- shelf ---- */
 #shelf-status{color:var(--muted);font-size:.9rem;margin:0 2px 8px}
@@ -71,7 +71,7 @@ body.reading header{display:none}
 #book-author{color:var(--muted);font-style:italic;font-size:.9rem;margin:1px 0 8px}
 #page-card{background:var(--surface);border:1px solid var(--line);
   border-radius:var(--radius);box-shadow:var(--shadow);
-  padding:18px 18px 14px;min-height:62dvh}
+  padding:12px 14px 10px;min-height:74dvh}
 #chapter{font-family:Georgia,serif;text-align:center;color:var(--accent);
   font-size:.95rem;letter-spacing:.14em;text-transform:uppercase;
   margin:0 0 10px}
@@ -83,7 +83,7 @@ body.reading header{display:none}
 .utt.current{background:var(--hl);box-shadow:0 0 0 3px var(--hl)}
 .w{border-radius:.25em}
 .w:active,.w.sel{background:var(--hl);box-shadow:0 0 0 2px var(--hl)}
-#defcard{display:none;position:fixed;left:12px;right:12px;z-index:11;
+#defcard{display:none;position:fixed;left:8px;right:8px;z-index:40;
   bottom:calc(96px + env(safe-area-inset-bottom));max-width:696px;margin:0 auto;
   background:var(--surface);border:1px solid var(--line);border-radius:16px;
   box-shadow:var(--shadow);padding:12px 16px}
@@ -143,6 +143,28 @@ body.reading header{display:none}
 #font-wrap button{width:44px;height:44px;border-radius:50%;
   border:1px solid var(--line);background:var(--surface);color:var(--ink);
   font-family:Georgia,serif}
+
+/* ---- immersive / fullscreen: maximum screen for text ---- */
+#fs-toggle{min-height:40px;padding:4px 10px;border:1px solid var(--line);
+  border-radius:99px;background:var(--surface);color:var(--accent);
+  font-weight:700;float:right}
+#fs-exit{display:none;position:fixed;top:calc(8px + env(safe-area-inset-top));
+  right:calc(8px + env(safe-area-inset-right));z-index:41;width:44px;height:44px;
+  border-radius:50%;border:1px solid var(--line);background:var(--surface);
+  color:var(--ink);font-size:1.1rem;opacity:.85}
+body.immersive main{max-width:none;padding:0}
+body.immersive #back,body.immersive #book-title,body.immersive #book-author,
+body.immersive #pagebar,body.immersive #progresswrap{display:none}
+body.immersive #page-card{border:none;border-radius:0;box-shadow:none;
+  min-height:100dvh;
+  padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
+          calc(96px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
+body.immersive #fs-exit{display:block}
+body.immersive.chrome-hidden #player{transform:translateY(110%);opacity:0;pointer-events:none}
+body.immersive.chrome-hidden #fs-exit{opacity:.25}
+#player{transition:transform .3s ease,opacity .3s ease}
+body.immersive #defcard{bottom:calc(88px + env(safe-area-inset-bottom))}
+body.immersive.chrome-hidden #defcard{bottom:calc(16px + env(safe-area-inset-bottom))}
 </style>
 </head>
 <body>
@@ -176,7 +198,7 @@ body.reading header{display:none}
   </section>
 
   <section id="reader-view" aria-label="Reader">
-    <button id="back">‹ Shelf</button>
+    <button id="back">‹ Shelf</button><button id="fs-toggle" aria-label="Full screen reading">⛶ Full</button>
     <h2 id="book-title"></h2>
     <p id="book-author"></p>
     <article id="page-card" aria-label="Book text">
@@ -193,6 +215,7 @@ body.reading header{display:none}
   </section>
 </main>
 
+<button id="fs-exit" aria-label="Exit full screen">✕</button>
 <div id="defcard" role="dialog" aria-label="Word definition">
   <button id="def-close" aria-label="Close definition">✕</button>
   <span id="def-word"></span><span id="def-pos"></span>
@@ -895,23 +918,53 @@ function langCode(raw) {
   return LANG_CODES[k] || "en";
 }
 // Parse en.wiktionary definition API payload for one language.
-// Returns {pos, text, formOf}: formOf set when the only gloss is
-// an inflected-form pointer ("plural of wolk") so caller can
-// follow through to the base word once.
+// Returns {pos, text, formOf, formText}. Form-of glosses ("first-person
+// plural imperfect indicative of être") are detected via the
+// form-of-definition markup class (primary) or text pattern (fallback);
+// the lemma is extracted from the form-of-definition-link href so the
+// caller can fetch the real definition. Real definitions are always
+// preferred over form-of pointers when both exist.
+const FORM_OF_RE = /\b(?:first-person|second-person|third-person|singular|plural|past|present|future|imperfect|preterite|perfect|pluperfect|conditional|subjunctive|indicative|imperative|participle|gerund|infinitive|comparative|superlative|diminutive|augmentative|inflection|conjugation|declension|alternative form|obsolete form|archaic form|eye dialect|misspelling|genitive|dative|accusative|nominative|vocative|locative|instrumental|prepositional|masculine|feminine|neuter)\b[^·]*\bof\b/i;
+function stripHtml(html) {
+  return String(html || "").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/\s+/g, " ").trim();
+}
+function lemmaFromHtml(html) {
+  const m = String(html || "").match(
+    /form-of-definition-link[^>]*>.*?<a[^>]+href="\/wiki\/([^"#]+)(?:#[^"]*)?"/i);
+  if (m) { try { return decodeURIComponent(m[1]).replace(/_/g, " "); }
+           catch { return m[1].replace(/_/g, " "); } }
+  return "";
+}
 function parseDefinition(data, code) {
-  if (!data || typeof data !== "object") return { pos: "", text: "", formOf: "" };
+  const empty = { pos: "", text: "", formOf: "", formText: "" };
+  if (!data || typeof data !== "object") return empty;
   let groups = (code && data[code]) || null;
   if (!groups) { const ks = Object.keys(data); groups = ks.length ? data[ks[0]] : []; }
-  const defs = [];
+  const real = [], forms = [];
   for (const g of groups)
-    for (const df of (g.definitions || []).slice(0, 2)) {
-      const t = String(df.definition || "").replace(/<[^>]+>/g, "").trim();
-      if (t && !defs.includes(t)) defs.push(t);
+    for (const df of (g.definitions || [])) {
+      const html = String(df.definition || "");
+      const t = stripHtml(html);
+      if (!t) continue;
+      const isForm = /form-of-definition/.test(html) || FORM_OF_RE.test(t);
+      if (isForm) {
+        let lemma = lemmaFromHtml(html);
+        if (!lemma) {
+          const m = t.match(/\bof\s+([^\s·,;:()]+)/i);
+          lemma = m ? cleanWord(m[1]) : "";
+        }
+        if (!forms.some(f => f.text === t)) forms.push({ text: t, lemma });
+      } else if (!real.includes(t)) real.push(t);
     }
-  const text = defs.slice(0, 3).join(" · ");
-  const m = text.match(/^(?:plural|past tense|past participle|present participle|third-person singular[^·]*|comparative|superlative|inflection) of ([^\s·]+)/i);
-  return { pos: groups.length ? (groups[0].partOfSpeech || "") : "",
-           text, formOf: m ? cleanWord(m[1]) : "" };
+  const pos = groups.length ? (groups[0].partOfSpeech || "") : "";
+  if (real.length)
+    return { pos, text: real.slice(0, 3).join(" · "), formOf: "", formText: "" };
+  if (forms.length)
+    return { pos, text: forms[0].text, formOf: forms[0].lemma, formText: forms[0].text };
+  return empty;
 }
 
 // ---------- vocab capture ----------
@@ -937,13 +990,132 @@ function vocabToTsv(list) {
     [e.word, e.gloss, e.pos, e.lang, e.sentence, e.book].map(clean).join("\t")
   ).join("\n");
 }
+// Front-matter trimmer (Griff 2026-12-25: start at Chapter 1, no
+// preamble). Mirrored in tools/pregen_audio.py trim_front_matter();
+// keep logic identical so pregen indices match the reader.
+const CH1_RE = /^(chapter|chapitre|cap[ií]tulo|capitolo|kapitel|глава|stave|letter|lettre|carta|brief|livre|libro|livro|buch|parte|part|часть|книга|tratado|conto|cuento|novella|erzählung|рассказ)\s+(1|i|one|premier|première|primero|primeiro|primo|erste[rs]?|первая|первый|первое|один)\b/i;
+const CH1_B_RE = /^(premier|première|primero|primeiro|primo|erste[rs]?|первая|первый)\s+(chapitre|cap[ií]tulo|capitolo|kapitel|глава|letter|lettre|carta)\b/i;
+const FRONT_RE = /^(preface|préface|prefacio|prefazione|prefácio|vorwort|предисловие|introduction|introducción|introduzione|introdução|einleitung|введение|prologue|prólogo|prologo|prolog|пролог|contents|table of contents|sommaire|table des matières|índice|indice|inhaltsverzeichnis|inhalt|оглавление|содержание|dedication|dédicace|dedicatoria|dedica|dedicatória|widmung|посвящение|epigraph|épigraphe|epígrafe|epigrafe|motto|эпиграф|foreword|avant-propos|vorbemerkung|editor|éditeur|nota del editor|nota dell'editore|nota do editor|anmerkung des herausgebers|от редактора|translator|traducteur|traductor|traduttore|tradutor|übersetzer|переводчик|copyright|droits réservés|derechos reservados|diritti riservati|alle rechte vorbehalten|все права|the project gutenberg|project gutenberg|gutenberg|illustrations?|liste des illustrations|lista de ilustraciones|elenco delle illustrazioni|lista de ilustrações|abbildungsverzeichnis|список иллюстраций|advertencia|advertência|noticia|notícia|anmerkungen|notes?|notas|note)\b/i;
+function isChapterOne(block) {
+  const t = block.text.trim();
+  if (t.length > 120) return false;
+  if (CH1_RE.test(t) || CH1_B_RE.test(t)) return true;
+  if (block.heading && /^(I|1)\.?$/.test(t)) return true;
+  if (block.heading && /^(I|1)\.\s+\S/.test(t)) return true;
+  return false;
+}
+function trimFrontMatter(blocks, title) {
+  const n = blocks.length;
+  if (!n) return blocks;
+  let start = 0, reason = "none";
+  for (let i = 0; i < Math.min(n, 60); i++) {
+    if (/\*\*\*\s*START OF/i.test(blocks[i].text)) { start = i + 1; reason = "gutenberg"; break; }
+  }
+  const limit = n > 200 ? Math.floor(n * 0.6) : n;
+  for (let i = start; i < Math.min(limit, start + 600); i++) {
+    if (!isChapterOne(blocks[i])) continue;
+    const following = blocks.slice(i + 1, i + 7);
+    const prose = following.filter(b => !b.heading)
+      .reduce((a, b) => a + b.text.length, 0);
+    const short = following.filter(b => b.text.length < 80).length;
+    if (prose >= 120 && short <= 4 && (blocks[i].heading ||
+        (following.length && following[0].text.length > 200 &&
+         !following[0].heading))) { start = i; reason = "chapter1"; break; }
+  }
+  if (reason === "none" || reason === "gutenberg") {
+    let i = start, inFront = false;
+    while (i < Math.min(n, start + 120)) {
+      const t = blocks[i].text.trim();
+      if (FRONT_RE.test(t) || /\*\*\*\s*START OF/i.test(t)) { inFront = true; i++; continue; }
+      if (inFront) {
+        if (t.length > 400 && !blocks[i].heading) {
+          if (i > start && blocks[i - 1].heading &&
+              !FRONT_RE.test(blocks[i - 1].text.trim())) i -= 1;
+          break;
+        }
+        i++; continue;
+      }
+      break;
+    }
+    if (i > start) start = i;
+  }
+  const OVERRIDES = [["azul", "EL REY BURGU", 0],
+    ["sombrero", "DE CUÁNDO SUCEDIÓ", 2],
+    ["lettres de mon moulin", "INSTALLATION", 1],
+    ["papeis avulsos", "O ALIENISTA", 0],
+    ["werther", "Am 4. Mai 1771", 1],
+    ["werther", "Am 20. Oktober 1771", 1],
+    ["fedele", "FEDELE.", 0, 2],
+    ["ricordi", "I primi anni.", 0],
+    ["eh! la vita", "PASQUA SENZ'ALLELUJA", 0]];
+  for (const [key, marker, back, occ] of OVERRIDES) {
+    if (!(title || "").toLowerCase().includes(key)) continue;
+    let seen = 0, oi = -1;
+    blocks.forEach((b, i) => {
+      if (oi < 0 && b.text.trim().startsWith(marker) && ++seen >= (occ || 1)) oi = i;
+    });
+    if (oi >= 0) { start = Math.max(0, oi - back); break; }
+  }
+  let kept = blocks.slice(start);
+  const BACK_RE = /^(notes?|notas|note|vocabulary|vocabulario|vocabolario|vocabulário|vokabular|footnotes?|anmerkungen|примечания|словарь)\b/i;
+  for (let i = 0; i < kept.length; i++) {
+    if (i > kept.length * 0.4 && kept[i].heading && BACK_RE.test(kept[i].text.trim())) {
+      kept = kept.slice(0, i); break;
+    }
+  }
+  const BOILER = /исключительного авторского права|public domain in the united states|this ebook is for the use of anyone|produced by .*project gutenberg/i;
+  kept = kept.filter((b, j) =>
+    !((j < 30 || j > kept.length - 30) && BOILER.test(b.text)));
+  for (let i = 0; i < kept.length; i++) {
+    if (i > kept.length * 0.5 &&
+        /\*\*\*\s*END OF|project gutenberg (license|licence)/i.test(kept[i].text)) {
+      kept = kept.slice(0, i); break;
+    }
+  }
+  return kept;
+}
+
 /*CORE-END*/
+
+/* ---- immersive/fullscreen (iOS iPhone Safari has no element
+   fullscreen; immersive class is the fallback and always applies) ---- */
+let chromeTimer = null;
+function showChrome() {
+  document.body.classList.remove("chrome-hidden");
+  clearTimeout(chromeTimer);
+  if (document.body.classList.contains("immersive")) {
+    chromeTimer = setTimeout(() => {
+      if (!$("tts-audio").paused) document.body.classList.add("chrome-hidden");
+    }, 3500);
+  }
+}
+async function enterImmersive() {
+  document.body.classList.add("immersive");
+  try { await document.documentElement.requestFullscreen(); } catch (e) { /* iOS fallback: immersive only */ }
+  showChrome();
+}
+async function exitImmersive() {
+  document.body.classList.remove("immersive", "chrome-hidden");
+  clearTimeout(chromeTimer);
+  try { if (document.fullscreenElement) await document.exitFullscreen(); } catch (e) {}
+}
+$("fs-toggle").onclick = enterImmersive;
+$("fs-exit").onclick = exitImmersive;
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement) document.body.classList.remove("immersive", "chrome-hidden");
+});
+/* any tap brings controls back (word/sentence taps still work) */
+document.addEventListener("pointerdown", () => {
+  if (document.body.classList.contains("immersive")) showChrome();
+}, true);
+$("tts-audio").addEventListener("pause", showChrome);
+$("tts-audio").addEventListener("playing", showChrome);
 </script>
 
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-25i vocab capture";
+const BUILD = "2026-12-25k immersive fullscreen";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -1032,8 +1204,8 @@ async function parseEpub(buf) {
   const manifest = {};
   opf.querySelectorAll("manifest item").forEach(i =>
     manifest[i.getAttribute("id")] = i.getAttribute("href"));
-  const utterances = [];
-  let blockId = 0, chapter = "";
+  const rawBlocks = [];
+  let chapter = "";
   for (const ref of opf.querySelectorAll("spine itemref")) {
     if (ref.getAttribute("linear") === "no") continue;
     const href = opfDir + decodeURIComponent(manifest[ref.getAttribute("idref")] || "");
@@ -1049,15 +1221,17 @@ async function parseEpub(buf) {
     for (const block of blocks) {
       const text = block.textContent.replace(/\s+/g, " ").trim();
       if (!text) continue;
-      const heading = /^H[1-6]$/.test(block.tagName);
-      if (heading && text.length <= 90) chapter = text;
-      for (const s of segmentText(text)) {
-        utterances.push({ index: utterances.length, text: s, heading,
-          block: blockId, chapter });
-      }
-      blockId++;
+      rawBlocks.push({ text, heading: /^H[1-6]$/.test(block.tagName) });
     }
   }
+  const utterances = [];
+  trimFrontMatter(rawBlocks, meta("title")).forEach((block, blockId) => {
+    if (block.heading && block.text.length <= 90) chapter = block.text;
+    for (const s of segmentText(block.text)) {
+      utterances.push({ index: utterances.length, text: s,
+        heading: block.heading, block: blockId, chapter });
+    }
+  });
   if (!utterances.length) throw new Error("no readable text found in this EPUB");
   return { title: meta("title"), author: meta("creator"),
     language: langCode(meta("language")), utterances };
@@ -1395,6 +1569,8 @@ updateDiag();
 // the All view + Speak Screen native path is untouched.
 const PREGEN_BOOKS = {
   "alice s adventures in wonderland": "audio/alice/",
+  "vida de lazarillo de tormes y de sus fortunas y adversidades": "audio/lazarillo/",
+  "die verwandlung": "audio/verwandlung/",
 };
 const pregenUrls = new Map(); // segment file -> blob URL
 async function sha16(text) {
@@ -1507,10 +1683,14 @@ async function fetchDefinition(word, code, depth) {
     encodeURIComponent(word.toLowerCase()));
   if (!res.ok) throw new Error("HTTP " + res.status);
   let r = parseDefinition(await res.json(), code);
-  if (r.formOf && !depth && r.formOf.toLowerCase() !== word.toLowerCase()) {
+  if (r.formOf && depth < 2 && r.formOf.toLowerCase() !== word.toLowerCase()) {
     try {
-      const base = await fetchDefinition(r.formOf, code, 1);
-      if (base.text) r = { pos: r.pos, text: r.text + " — " + base.text, formOf: "" };
+      const base = await fetchDefinition(r.formOf, code, depth + 1);
+      if (base.text && !base.formOf)
+        r = { pos: base.pos || r.pos,
+              text: r.formOf + " — " + base.text +
+                    (r.formText ? " (" + r.formText + ")" : ""),
+              formOf: "", formText: "" };
     } catch {}
   }
   defCache.set(key, r);

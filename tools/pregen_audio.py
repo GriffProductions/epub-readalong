@@ -103,6 +103,162 @@ def extract_blocks(epub_path):
     return title, author, blocks
 
 
+# --- front-matter trimmer (Griff 2026-12-25: start at Chapter 1, no preamble) ---
+# Mirrored in web/index.html core as trimFrontMatter(); keep logic identical
+# so pregen utterance indices match the reader exactly.
+_CH1 = re.compile(
+    r"^(chapter|chapitre|cap[ií]tulo|capitolo|kapitel|глава|stave|letter|"
+    r"lettre|carta|brief|livre|libro|livro|buch|parte|part|часть|книга|"
+    r"tratado|conto|cuento|novella|erzählung|рассказ)\s+"
+    r"(1|i|one|premier|première|primero|primeiro|primo|erste[rs]?|"
+    r"первая|первый|первое|один)\b", re.I)
+_CH1_B = re.compile(
+    r"^(premier|première|primero|primeiro|primo|erste[rs]?|первая|первый)\s+"
+    r"(chapitre|cap[ií]tulo|capitolo|kapitel|глава|letter|lettre|carta)\b", re.I)
+_FRONT = re.compile(
+    r"^(preface|préface|prefacio|prefazione|prefácio|vorwort|предисловие|"
+    r"introduction|introducción|introduzione|introdução|einleitung|введение|"
+    r"prologue|prólogo|prologo|prólogo|prolog|пролог|"
+    r"contents|table of contents|sommaire|table des matières|índice|indice|"
+    r"índice|inhaltsverzeichnis|inhalt|оглавление|содержание|"
+    r"dedication|dédicace|dedicatoria|dedica|dedicatória|widmung|посвящение|"
+    r"epigraph|épigraphe|epígrafe|epigrafe|motto|эпиграф|"
+    r"foreword|avant-propos|prólogo|vorbemerkung|"
+    r"editor|éditeur|nota del editor|nota dell'editore|nota do editor|"
+    r"anmerkung des herausgebers|от редактора|"
+    r"translator|traducteur|traductor|traduttore|tradutor|übersetzer|переводчик|"
+    r"copyright|droits réservés|derechos reservados|diritti riservati|"
+    r"alle rechte vorbehalten|все права|"
+    r"the project gutenberg|project gutenberg|gutenberg|"
+    r"illustrations?|liste des illustrations|lista de ilustraciones|"
+    r"elenco delle illustrazioni|lista de ilustrações|"
+    r"abbildungsverzeichnis|список иллюстраций|advertencia|advertência|"
+    r"noticia|notícia|anmerkungen|notes?|notas|note)\b", re.I)
+_GUT_START = re.compile(r"\*\*\*\s*START OF", re.I)
+_GUT_END = re.compile(r"\*\*\*\s*END OF|project gutenberg (license|licence)", re.I)
+
+
+def _is_ch1(block):
+    t = block["text"].strip()
+    if len(t) > 120:
+        return False
+    if _CH1.match(t) or _CH1_B.match(t):
+        return True
+    # Bare numeral heading: "I", "1.", "I. <chapter title>" (fr/it/ru)
+    if block.get("heading") and re.fullmatch(r"(I|1)\.?", t):
+        return True
+    if block.get("heading") and re.match(r"(I|1)\.\s+\S", t):
+        return True
+    return False
+
+
+def trim_front_matter(blocks, title=""):
+    """Drop preamble; start at Chapter 1 (or first real content).
+
+    Returns (kept_blocks, report dict). Conservative: never trims past
+    60% of the book; if no chapter-1 marker and no clear front matter,
+    keeps everything.
+    """
+    n = len(blocks)
+    if n == 0:
+        return blocks, {"dropped": 0, "reason": "empty", "opening": ""}
+    start = 0
+    reason = "none"
+    # 1. Gutenberg header
+    for i, b in enumerate(blocks[:60]):
+        if _GUT_START.search(b["text"]):
+            start, reason = i + 1, "gutenberg-header"
+            break
+    # 2. Chapter-1 heading within first 60% (skip TOC lookalikes: a real
+    #    chapter start is followed by prose, a TOC entry by more entries)
+    limit = int(n * 0.6) if n > 200 else n
+    for i in range(start, min(limit, start + 600)):
+        if not _is_ch1(blocks[i]):
+            continue
+        following = blocks[i + 1:i + 7]
+        prose = sum(len(b["text"]) for b in following if not b.get("heading"))
+        short = sum(1 for b in following if len(b["text"]) < 80)
+        if prose >= 120 and short <= 4 and (blocks[i].get('heading') or
+                (following and len(following[0]['text']) > 200 and
+                 not following[0].get('heading'))):
+            start, reason = i, f"chapter-1 heading: {blocks[i]['text'][:60]}"
+            break
+    # 3. Fallback: walk past front-matter sections to first real content
+    if reason in ("none", "gutenberg-header"):
+        i = start
+        in_front = False
+        while i < min(n, start + 120):
+            t = blocks[i]["text"].strip()
+            if _FRONT.match(t) or _GUT_START.search(t):
+                in_front = True
+                i += 1
+                continue
+            if in_front:
+                # Inside front matter (incl. title page): skip short
+                # blocks/headings until real prose; keep a heading that
+                # directly precedes it (first story/chapter title).
+                if len(t) > 400 and not blocks[i].get("heading"):
+                    if i > start and blocks[i - 1].get("heading") and \
+                            not _FRONT.match(blocks[i - 1]["text"].strip()):
+                        i -= 1
+                    break
+                i += 1
+                continue
+            break
+        if i > start:
+            start, reason = i, "front-matter sections skipped"
+    # Per-title start overrides (prologues that mimic chapter 1)
+    _OVERRIDES = [("azul", "EL REY BURGU", 0),
+                  ("sombrero", "DE CUÁNDO SUCEDIÓ", 2),
+                  ("lettres de mon moulin", "INSTALLATION", 1),
+                  ("papeis avulsos", "O ALIENISTA", 0),
+                  ("werther", "Am 4. Mai 1771", 1),
+                  ("werther", "Am 20. Oktober 1771", 1),
+                  ("fedele", "FEDELE.", 0, 2),
+                  ("ricordi", "I primi anni.", 0),
+                  ("eh! la vita", "PASQUA SENZ'ALLELUJA", 0)]
+    for ov in _OVERRIDES:
+        key, marker, back = ov[0], ov[1], ov[2]
+        occ = ov[3] if len(ov) > 3 else 1
+        if key in title.lower():
+            seen = 0
+            for i, b in enumerate(blocks):
+                if b["text"].strip().startswith(marker):
+                    seen += 1
+                    if seen < occ:
+                        continue
+                    start = max(0, i - back)
+                    reason = f"override: start at {marker}"
+                    break
+            else:
+                continue
+            break
+    kept = blocks[start:]
+    _BACK = re.compile(r"^(notes?|notas|note|vocabulary|vocabulario|"
+                       r"vocabolario|vocabulário|vokabular|footnotes?|"
+                       r"anmerkungen|примечания|словарь)\b", re.I)
+    for i, b in enumerate(kept):
+        if i > len(kept) * 0.4 and b.get("heading") and _BACK.match(b["text"].strip()):
+            kept = kept[:i]
+            reason += "; back matter trimmed"
+            break
+    _BOILER = re.compile(
+        r"исключительного авторского права|public domain in the united states|"
+        r"this ebook is for the use of anyone|produced by .*project gutenberg", re.I)
+    kept = [b for j, b in enumerate(kept)
+            if not ((j < 30 or j > len(kept) - 30) and _BOILER.search(b["text"]))]
+    # 4. Trailing Gutenberg license / END marker
+    for i, b in enumerate(kept):
+        if i > len(kept) * 0.5 and _GUT_END.search(b["text"]):
+            kept = kept[:i]
+            reason += "; gutenberg tail trimmed"
+            break
+    opening = kept[0]["text"][:160] if kept else ""
+    if len(kept) > 1 and kept[0].get("heading"):
+        opening += " || " + kept[1]["text"][:160]
+    return kept, {"dropped": start, "reason": reason, "opening": opening}
+
+
 def segment(blocks):
     """Run the reader's own segmentText under node: identical indices."""
     script = """
@@ -227,6 +383,9 @@ def main():
     args = ap.parse_args()
 
     title, author, blocks = extract_blocks(args.epub)
+    blocks, trim_report = trim_front_matter(blocks, title)
+    print(f"front matter: dropped {trim_report['dropped']} blocks "
+          f"({trim_report['reason']}); opening: {trim_report['opening'][:120]}")
     utts = segment(blocks)
     print(f"{title} | {author} | {len(blocks)} blocks | "
           f"{len(utts)} utterances | {sum(len(u['text']) for u in utts)} chars")
@@ -278,6 +437,16 @@ def main():
         if u["index"] > 0 and u["heading"] and \
                 re.match(r"CHAPTER\b", u["text"], re.I):
             starts.append(u["index"])
+    # Also cap segment length ~12 min: books without CHAPTER headings
+    # (Lazarillo, Kafka) would otherwise emit one >16MB a85 file that
+    # exceeds the GitHub connector snapshot limit.
+    capped = [starts[0]]
+    acc = 0.0
+    for i in range(len(utts)):
+        if i in starts[1:] or (acc > 720 and i > capped[-1]):
+            capped.append(i); acc = 0.0
+        acc += durations[i]
+    starts = capped
     starts.append(len(utts))
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)

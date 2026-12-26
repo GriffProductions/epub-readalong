@@ -5,8 +5,8 @@ import assert from "node:assert";
 
 const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 const core = html.split("/*CORE-START*/")[1].split("/*CORE-END*/")[0];
-const { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85, splitWords, cleanWord, langCode, parseDefinition, addVocab, vocabToTsv } =
-  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85, splitWords, cleanWord, langCode, parseDefinition, addVocab, vocabToTsv };")();
+const { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85, splitWords, cleanWord, langCode, parseDefinition, addVocab, vocabToTsv, trimFrontMatter } =
+  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85, splitWords, cleanWord, langCode, parseDefinition, addVocab, vocabToTsv, trimFrontMatter };")();
 
 // --- segmentation: the old bug merged a whole chapter into one utterance
 const chapter = "Down the Rabbit-Hole Alice was beginning to get very tired " +
@@ -143,7 +143,7 @@ for (const line of html.split("\n")) {
 }
 assert.ok(!html.includes("Speech not available"), "no no-speech dead end");
 assert.ok(html.includes("audio voice"), "audio-voice fallback wired");
-assert.ok(html.includes("2026-12-25i vocab capture"), "build marker present");
+assert.ok(html.includes("2026-12-25k immersive fullscreen"), "build marker present");
 assert.ok(html.includes('id="test-audio"') && html.includes('id="eventlog"'), "audio test + event log present");
 assert.ok(html.includes('<article id="page-card"'), "semantic article for Speak Screen");
 assert.equal(TTS_SOURCES.length, 3, "three-source fallback chain");
@@ -512,11 +512,30 @@ assert.equal(langCode("xx"), "en");
   const form = parseDefinition({ de: [{ partOfSpeech: "Noun",
     definitions: [{ definition: "plural of <a>wolk</a>" }] }] }, "de");
   assert.equal(form.formOf, "wolk", "inflected form detected for follow-through");
-  assert.deepEqual(parseDefinition(null, "en"), { pos: "", text: "", formOf: "" });
-  assert.deepEqual(parseDefinition({}, "en"), { pos: "", text: "", formOf: "" });
+  assert.deepEqual(parseDefinition(null, "en"), { pos: "", text: "", formOf: "", formText: "" });
+  assert.deepEqual(parseDefinition({}, "en"), { pos: "", text: "", formOf: "", formText: "" });
   // language fallback: payload without requested code uses first group
   assert.equal(parseDefinition(payload, "fr").pos, "Noun");
 }
+
+  // form-of: person/tense pointer with lemma link (the Griff bug)
+  const etions = parseDefinition({ fr: [{ partOfSpeech: "Verb", definitions: [
+    { definition: '<span class="form-of-definition"><a href="/wiki/Appendix:Glossary#first_person">first-person</a> plural imperfect indicative of <span class="form-of-definition-link"><i lang="fr"><a href="/wiki/%C3%AAtre#French">être</a></i></span></span>' } ] }] }, "fr");
+  assert.equal(etions.formOf, "être", "lemma extracted from form-of link");
+  assert.ok(etions.formText.includes("first-person"), "form info preserved");
+  // form-of detected by text alone, no markup class
+  const past = parseDefinition({ es: [{ partOfSpeech: "Verb", definitions: [
+    { definition: "third-person singular preterite indicative of <a href=\"/wiki/hablar#Spanish\">hablar</a>" } ] }] }, "es");
+  assert.equal(past.formOf, "hablar");
+  // real definition preferred over form-of when both exist
+  const both = parseDefinition({ es: [{ partOfSpeech: "Noun", definitions: [
+    { definition: '<span class="form-of-definition">plural of <span class="form-of-definition-link"><a href="/wiki/coraz%C3%B3n#Spanish">corazón</a></span></span>' },
+    { definition: "hearts" } ] }] }, "es");
+  assert.equal(both.text, "hearts", "real gloss wins over form-of");
+  assert.equal(both.formOf, "");
+  // diminutive / alternative form
+  assert.equal(parseDefinition({ it: [{ partOfSpeech: "Noun", definitions: [
+    { definition: "diminutive of casa" } ] }] }, "it").formOf, "casa");
 console.log("tap-word definition tests pass");
 
 // --- vocab capture
@@ -539,3 +558,24 @@ console.log("tap-word definition tests pass");
   assert.equal(addVocab(null, { word: "x", lang: "en" }).length, 1, "null list tolerated");
 }
 console.log("vocab capture tests pass");
+
+// --- front-matter trimmer: start at Chapter 1, no preamble
+{
+  const B = (text, heading=false) => ({text, heading});
+  const prose = "x".repeat(300);
+  let kept = trimFrontMatter([
+    B("The Project Gutenberg eBook of X", true), B("Title: X"),
+    B("Preface", true), B("editor blah ".repeat(50)),
+    B("Contents", true), B("Chapter 1"), B("Chapter 2"),
+    B("CHAPTER I", true), B(prose), B(prose)]);
+  assert.equal(kept[0].text, "CHAPTER I", "en chapter 1 start");
+  kept = trimFrontMatter([B("DOM CASMURRO", true), B("Indice"),
+    B("I", true), B("Do titulo.", true), B(prose), B(prose)]);
+  assert.equal(kept[0].text, "I", "bare roman heading start");
+  kept = trimFrontMatter([B("Глава I", true),
+    B("исключительного авторского права истёк"), B(prose)]);
+  assert.equal(kept.length, 2, "license boilerplate dropped");
+  kept = trimFrontMatter([B("A story title", true), B(prose), B(prose)]);
+  assert.equal(kept.length, 3, "no front matter: keep all");
+  console.log("trimFrontMatter ok");
+}
