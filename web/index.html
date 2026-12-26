@@ -166,6 +166,21 @@ body.immersive.chrome-hidden #fs-exit{opacity:.25}
 #player{transition:transform .3s ease,opacity .3s ease}
 body.immersive #defcard{bottom:calc(88px + env(safe-area-inset-bottom))}
 body.immersive.chrome-hidden #defcard{bottom:calc(16px + env(safe-area-inset-bottom))}
+
+/* shelf visual: per-language accents, typographic cover cards */
+.lang-head{border-left:6px solid var(--lang,#888);padding-left:10px}
+#classics-list .book{position:relative;text-align:left;width:100%;
+  border:1px solid var(--line);border-left:8px solid var(--lang,#888);
+  background:linear-gradient(135deg,var(--surface) 60%,color-mix(in srgb,var(--lang,#888) 18%,var(--surface)));
+  border-radius:12px;padding:10px 12px;box-shadow:var(--shadow)}
+#classics-list .book .t{font-family:Georgia,serif;font-weight:700;font-size:1.02rem;display:block}
+#classics-list .book .a{color:var(--muted);font-size:.88rem;display:block;margin:2px 0 6px}
+#classics-list .badge{font-size:.78rem;font-weight:700;color:#0a7d4f}
+#classics-list .badge.gen{color:var(--muted);font-weight:400}
+[data-lang="fr"]{--lang:#3b5bdb}[data-lang="es"]{--lang:#e03131}
+[data-lang="it"]{--lang:#2b8a3e}[data-lang="pt"]{--lang:#0ca678}
+[data-lang="de"]{--lang:#e8a100}[data-lang="ru"]{--lang:#7048e8}
+[data-lang="en"]{--lang:#1971c2}
 </style>
 </head>
 <body>
@@ -1123,7 +1138,7 @@ $("tts-audio").addEventListener("playing", showChrome);
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-25o playback restore";
+const BUILD = "2026-12-25p shelf visual + cache bust";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -1812,14 +1827,14 @@ function renderClassics() {
     if (c.lang !== lastLang) {
       lastLang = c.lang;
       const h = document.createElement("h3");
-      h.className = "lang-head"; h.textContent = LANG_NAMES[c.lang] || c.lang;
+      h.className = "lang-head"; h.dataset.lang = c.lang; h.textContent = LANG_NAMES[c.lang] || c.lang;
       box.appendChild(h);
       const ul = document.createElement("ul"); ul.id = "classics-list";
       box.appendChild(ul);
     }
     const ul = box.lastChild;
     const li = document.createElement("li");
-    const btn = document.createElement("button"); btn.className = "book";
+    const btn = document.createElement("button"); btn.className = "book"; btn.dataset.lang = c.lang;
     const t = document.createElement("span"); t.className = "t"; t.textContent = c.display;
     const a = document.createElement("span"); a.className = "a"; a.textContent = c.author;
     const b = document.createElement("span");

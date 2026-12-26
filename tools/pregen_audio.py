@@ -61,7 +61,7 @@ def extract_blocks(epub_path):
                 if local(e.tag) == "rootfile"][0]
     opf_dir = opf_path.rsplit("/", 1)[0] + "/" if "/" in opf_path else ""
     opf = ET.fromstring(z.read(opf_path))
-    manifest, spine, title, author = {}, [], "", ""
+    manifest, spine, title, author, language = {}, [], "", "", ""
     for e in opf.iter():
         lt = local(e.tag)
         if lt == "item":
@@ -72,6 +72,8 @@ def extract_blocks(epub_path):
             title = (e.text or "").strip()
         elif lt == "creator" and not author:
             author = (e.text or "").strip()
+        elif lt == "language" and not language:
+            language = (e.text or "").strip().lower().split("-")[0]
     blocks = []
     for idref in spine:
         href = opf_dir + urllib.parse.unquote(manifest.get(idref, ""))
@@ -100,7 +102,7 @@ def extract_blocks(epub_path):
                 walk(c)
 
         walk(body)
-    return title, author, blocks
+    return title, author, blocks, language
 
 
 # --- front-matter trimmer (Griff 2026-12-25: start at Chapter 1, no preamble) ---
@@ -382,7 +384,12 @@ def main():
                     default=str(ROOT / ".local" / "piper-voices" / "en_US-amy-medium.onnx"))
     args = ap.parse_args()
 
-    title, author, blocks = extract_blocks(args.epub)
+    title, author, blocks, language = extract_blocks(args.epub)
+    model_name = Path(args.model).stem
+    model_lang = model_name.split("_")[0].lower()
+    if language and model_lang != language:
+        raise SystemExit(f"VOICE MISMATCH: book language {language} vs model {model_name} — refusing to generate wrong-language audio")
+    print(f"voice guard OK: book {language} / model {model_name}")
     blocks, trim_report = trim_front_matter(blocks, title)
     print(f"front matter: dropped {trim_report['dropped']} blocks "
           f"({trim_report['reason']}); opening: {trim_report['opening'][:120]}")
@@ -393,7 +400,7 @@ def main():
     slug = Path(args.outdir).name
     # Cache on the home disk: /tmp here is a 512MB tmpfs and WAV
     # clips for a whole book overflow it (learned 2026-12-19).
-    cache = ROOT / ".local" / "pregen-clips" / (slug + "-piper-amy")
+    cache = ROOT / ".local" / "pregen-clips" / (slug + "-" + model_name)
     cache.mkdir(parents=True, exist_ok=True)
     clips = [cache / f"{u['index']:05d}.wav" for u in utts]
     def clip_ok(c):
@@ -422,7 +429,7 @@ def main():
 
     # Post-process: trim/normalize/pause into a v2 cache. Cheap
     # (numpy, no re-synthesis) so pause tuning is a fast re-run.
-    pcache = ROOT / ".local" / "pregen-clips" / (slug + "-piper-amy-v2")
+    pcache = ROOT / ".local" / "pregen-clips" / (slug + "-" + model_name + "-v2")
     pcache.mkdir(parents=True, exist_ok=True)
     pclips = [pcache / f"{u['index']:05d}.wav" for u in utts]
     jobs = [(str(c), str(pc), pause_after(utts, u["index"]))
@@ -485,7 +492,7 @@ def main():
     manifest = {
         "title": title, "author": author,
         "utteranceCount": len(utts),
-        "voice": "Piper neural en_US-amy-medium, trimmed/normalized, "
+        "voice": f"Piper neural {model_name}, trimmed/normalized, "
                  "pre-generated AAC "
                  f"{args.bitrate} mono",
         "samples": {str(i): text_hash(i) for i in
