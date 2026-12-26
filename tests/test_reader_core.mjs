@@ -5,8 +5,8 @@ import assert from "node:assert";
 
 const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 const core = html.split("/*CORE-START*/")[1].split("/*CORE-END*/")[0];
-const { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85, splitWords, cleanWord, langCode, parseDefinition } =
-  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85, splitWords, cleanWord, langCode, parseDefinition };")();
+const { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85, splitWords, cleanWord, langCode, parseDefinition, addVocab, vocabToTsv } =
+  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85, splitWords, cleanWord, langCode, parseDefinition, addVocab, vocabToTsv };")();
 
 // --- segmentation: the old bug merged a whole chapter into one utterance
 const chapter = "Down the Rabbit-Hole Alice was beginning to get very tired " +
@@ -143,7 +143,7 @@ for (const line of html.split("\n")) {
 }
 assert.ok(!html.includes("Speech not available"), "no no-speech dead end");
 assert.ok(html.includes("audio voice"), "audio-voice fallback wired");
-assert.ok(html.includes("2026-12-25h tap-word definitions"), "build marker present");
+assert.ok(html.includes("2026-12-25i vocab capture"), "build marker present");
 assert.ok(html.includes('id="test-audio"') && html.includes('id="eventlog"'), "audio test + event log present");
 assert.ok(html.includes('<article id="page-card"'), "semantic article for Speak Screen");
 assert.equal(TTS_SOURCES.length, 3, "three-source fallback chain");
@@ -518,3 +518,24 @@ assert.equal(langCode("xx"), "en");
   assert.equal(parseDefinition(payload, "fr").pos, "Noun");
 }
 console.log("tap-word definition tests pass");
+
+// --- vocab capture
+{
+  let v = addVocab([], { word: "bohème", gloss: "Bohemian", pos: "Noun",
+    lang: "fr", sentence: "La bohème", book: "Test", lastSeen: "2026-12-25" });
+  assert.equal(v.length, 1);
+  assert.equal(v[0].count, 1);
+  v = addVocab(v, { word: "Bohème", gloss: "Bohemian", pos: "Noun",
+    lang: "fr", sentence: "encore", book: "Test", lastSeen: "2026-12-26" });
+  assert.equal(v.length, 1, "same word+lang dedupes case-insensitively");
+  assert.equal(v[0].count, 2, "repeat lookup increments count");
+  assert.equal(v[0].firstSeen, "2026-12-25", "firstSeen preserved");
+  v = addVocab(v, { word: "bohème", gloss: "x", lang: "en", lastSeen: "2026-12-26" });
+  assert.equal(v.length, 2, "same word in another language is separate");
+  const tsv = vocabToTsv([{ word: "a\tb", gloss: "line1\nline2", pos: "Noun",
+    lang: "fr", sentence: "s", book: "bk" }]);
+  assert.equal(tsv, "a b\tline1 line2\tNoun\tfr\ts\tbk", "TSV escapes tabs/newlines");
+  assert.equal(vocabToTsv([]), "");
+  assert.equal(addVocab(null, { word: "x", lang: "en" }).length, 1, "null list tolerated");
+}
+console.log("vocab capture tests pass");

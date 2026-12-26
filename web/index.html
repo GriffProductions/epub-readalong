@@ -167,6 +167,8 @@ body.reading header{display:none}
       <div class="row">
         <button id="test-audio">Test audio</button>
         <button id="copy-diag">Copy diagnostics</button>
+        <button id="copy-vocab">Copy vocab (0)</button>
+        <button id="clear-vocab">Clear vocab</button>
       </div>
       <div id="diag">diagnostics loading…</div>
       <pre id="eventlog" aria-label="Event log"></pre>
@@ -911,13 +913,37 @@ function parseDefinition(data, code) {
   return { pos: groups.length ? (groups[0].partOfSpeech || "") : "",
            text, formOf: m ? cleanWord(m[1]) : "" };
 }
+
+// ---------- vocab capture ----------
+// Every successful definition lookup is a word Griff didn't know:
+// capture it (word, gloss, sentence context, book) into a persistent
+// vocab list exportable as Anki-ready TSV. Pure helpers for tests.
+function addVocab(list, entry) {
+  const key = (entry.lang || "") + ":" + String(entry.word || "").toLowerCase();
+  const out = Array.isArray(list) ? list.slice() : [];
+  const i = out.findIndex(e =>
+    ((e.lang || "") + ":" + String(e.word || "").toLowerCase()) === key);
+  if (i >= 0) {
+    out[i] = Object.assign({}, out[i], entry,
+      { count: (out[i].count || 1) + 1, firstSeen: out[i].firstSeen || entry.lastSeen });
+  } else {
+    out.push(Object.assign({ count: 1, firstSeen: entry.lastSeen }, entry));
+  }
+  return out.slice(-2000); // cap: oldest drop first
+}
+function vocabToTsv(list) {
+  const clean = v => String(v == null ? "" : v).replace(/[\t\r\n]+/g, " ").trim();
+  return (list || []).map(e =>
+    [e.word, e.gloss, e.pos, e.lang, e.sentence, e.book].map(clean).join("\t")
+  ).join("\n");
+}
 /*CORE-END*/
 </script>
 
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-25h tap-word definitions";
+const BUILD = "2026-12-25i vocab capture";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -1507,6 +1533,7 @@ async function showDefinition(raw, el) {
       "No definition found for this form.";
     logEvent("define " + word + " (" + bookLang + "): " +
       (r.text ? r.text.slice(0, 60) : "none"));
+    if (r.text) saveVocab(word, r, el);
   } catch (err) {
     if ($("def-word").textContent !== word) return;
     $("def-text").textContent = "Lookup failed (" + err.message +
@@ -1514,6 +1541,38 @@ async function showDefinition(raw, el) {
   }
 }
 $("def-close").onclick = () => $("defcard").classList.remove("open");
+const VOCAB_KEY = "readalong:vocab";
+function loadVocab() {
+  try { return JSON.parse(localStorage.getItem(VOCAB_KEY) || "[]"); }
+  catch { return []; }
+}
+function refreshVocabBtn() {
+  $("copy-vocab").textContent = "Copy vocab (" + loadVocab().length + ")";
+}
+function saveVocab(word, r, el) {
+  const utt = el && el.closest ? el.closest("[id^='utt-']") : null;
+  const list = addVocab(loadVocab(), {
+    word, gloss: r.text, pos: r.pos || "", lang: bookLang,
+    sentence: utt ? utt.textContent.trim().slice(0, 300) : "",
+    book: bookTitle || "", lastSeen: new Date().toISOString(),
+  });
+  try { localStorage.setItem(VOCAB_KEY, JSON.stringify(list)); } catch {}
+  refreshVocabBtn();
+}
+$("copy-vocab").onclick = async () => {
+  const tsv = vocabToTsv(loadVocab());
+  if (!tsv) { logEvent("vocab empty — tap words while reading"); return; }
+  try {
+    await navigator.clipboard.writeText(tsv);
+    logEvent("vocab copied as TSV (word/gloss/pos/lang/sentence/book)");
+  } catch { logEvent("clipboard blocked; vocab not copied"); }
+};
+$("clear-vocab").onclick = () => {
+  try { localStorage.removeItem(VOCAB_KEY); } catch {}
+  refreshVocabBtn();
+  logEvent("vocab cleared");
+};
+refreshVocabBtn();
 
 // ---------- Drive shelf ----------
 const ENDPOINT_KEY = "readalong:driveEndpoint";
