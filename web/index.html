@@ -89,20 +89,16 @@ body.reading header{display:none}
 .w{border-radius:.25em}
 .w:active,.w.sel{background:var(--hl);box-shadow:0 0 0 2px var(--hl)}
 #defcard{display:none;position:fixed;left:8px;right:8px;z-index:40;
-  bottom:calc(96px + env(safe-area-inset-bottom));max-width:696px;margin:0 auto;
-  background:var(--surface);border:1px solid var(--line);border-radius:16px;
-  box-shadow:var(--shadow);padding:12px 16px}
+  bottom:calc(104px + env(safe-area-inset-bottom));max-width:696px;margin:0 auto;
+  background:#1d1d2b;color:#f4f4fa;border:2px solid #6a5cff;border-radius:16px;
+  box-shadow:0 18px 48px rgba(0,0,0,.55);padding:10px 14px;max-height:32dvh;overflow-y:auto}
+#defcard.at-top{bottom:auto;top:calc(10px + env(safe-area-inset-top))}
 #defcard.open{display:block}
 #def-word{font-family:Georgia,serif;font-size:1.25rem;font-weight:700}
-#def-pos{color:var(--muted);font-style:italic;font-size:.9rem;margin-left:8px}
+#def-pos{color:#b9b9d6;font-style:italic;font-size:.9rem;margin-left:8px}
 #def-text{margin:4px 0 0;font-size:1.02rem;line-height:1.45}
 #def-close{float:right;width:40px;height:40px;border-radius:50%;
-  border:1px solid var(--line);background:var(--bg);color:var(--ink)}
-#pagebar{display:flex;align-items:center;justify-content:space-between;
-  gap:10px;margin-top:10px}
-#pagebar button{min-width:88px;min-height:48px;border-radius:14px;
-  border:1px solid var(--line);background:var(--surface);color:var(--ink);
-  font-weight:600}
+  border:1px solid #6a5cff;background:#2b2b3d;color:#f4f4fa}
 #page-label{color:var(--muted);font-size:.92rem;text-align:center}
 #progresswrap{height:4px;background:var(--line);border-radius:99px;
   overflow:hidden;margin-top:10px}
@@ -159,7 +155,7 @@ body.reading header{display:none}
   color:var(--ink);font-size:1.1rem;opacity:.85}
 body.immersive main{max-width:none;padding:0}
 body.immersive #back,body.immersive #book-title,body.immersive #book-author,
-body.immersive #pagebar,body.immersive #progresswrap{display:none}
+body.immersive #progresswrap{display:none}
 body.immersive #page-card{border:none;border-radius:0;box-shadow:none;
   min-height:100dvh;
   padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
@@ -214,12 +210,6 @@ body.immersive.chrome-hidden #defcard{bottom:calc(16px + env(safe-area-inset-bot
       <div id="page"></div>
     </article>
     <div id="progresswrap"><div id="progress"></div></div>
-    <div id="pagebar">
-      <button id="prev-page">‹ Prev</button>
-      <div id="page-label"></div>
-      <button id="next-page">Next ›</button>
-      <button id="mode-toggle" aria-label="Toggle continuous scroll view">All</button>
-    </div>
   </section>
 </main>
 
@@ -244,6 +234,7 @@ body.immersive.chrome-hidden #defcard{bottom:calc(16px + env(safe-area-inset-bot
   <button class="pbtn" id="prev-utt" aria-label="Previous page" disabled>⏮</button>
   <button class="pbtn" id="play" aria-label="Read aloud" disabled>▶</button>
   <button class="pbtn" id="next-utt" aria-label="Next page" disabled>⏭</button>
+  <span id="page-label" aria-label="Page"></span>
   <label id="rate-wrap">Speed
     <input type="range" id="rate" min="0.7" max="1.8" step="0.1" value="1">
   </label>
@@ -1123,7 +1114,7 @@ $("tts-audio").addEventListener("playing", showChrome);
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-25m classics shelf (35 books)";
+const BUILD = "2026-12-25n no pagebar, def lifecycle";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -1302,19 +1293,17 @@ function renderPage() {
   const first = utterances[idxs[0]];
   $("chapter").textContent = continuous ? ""
     : (first && !first.heading ? (first.chapter || "") : "");
-  $("page-label").textContent = continuous ? "Continuous"
-    : "Page " + (currentPage + 1) + " of " + pages.length;
-  $("mode-toggle").textContent = continuous ? "Pages" : "All";
+  $("page-label").textContent = pages.length
+    ? (currentPage + 1) + "/" + pages.length : "";
   $("progress").style.width = pages.length
     ? (((currentPage + 1) / pages.length) * 100) + "%" : "0";
-  $("prev-page").disabled = currentPage <= 0;
-  $("next-page").disabled = currentPage >= pages.length - 1;
 }
 function showReader() {
   document.body.classList.add("reading");
   window.scrollTo(0, 0);
 }
 async function openBook(buf, name, progress) {
+  hideDefinition();
   queue.stop();
   const parsed = await parseEpub(buf);
   utterances = parsed.utterances;
@@ -1712,7 +1701,14 @@ async function showDefinition(raw, el) {
   $("def-word").textContent = word;
   $("def-pos").textContent = "";
   $("def-text").textContent = "Looking up…";
-  $("defcard").classList.add("open");
+  // Place card opposite the tapped word's screen half so it covers
+  // the text he is NOT reading; raised clear of the player controls.
+  const card = $("defcard");
+  const rect = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+  card.classList.toggle("at-top", !!(rect && rect.top > window.innerHeight / 2));
+  card.classList.add("open");
+  if (defTimer) clearTimeout(defTimer);
+  defTimer = setTimeout(hideDefinition, 9000);
   try {
     const r = await fetchDefinition(word, bookLang, 0);
     if ($("def-word").textContent !== word) return; // newer tap won
@@ -1728,7 +1724,18 @@ async function showDefinition(raw, el) {
       ") — tap the word again.";
   }
 }
-$("def-close").onclick = () => $("defcard").classList.remove("open");
+let defTimer = null;
+function hideDefinition() {
+  $("defcard").classList.remove("open");
+  document.querySelectorAll(".w.sel").forEach(x => x.classList.remove("sel"));
+  if (defTimer) { clearTimeout(defTimer); defTimer = null; }
+}
+$("def-close").onclick = hideDefinition;
+document.addEventListener("click", ev => {
+  const card = $("defcard");
+  if (card.classList.contains("open") && !card.contains(ev.target) &&
+      !(ev.target.classList && ev.target.classList.contains("w"))) hideDefinition();
+});
 const VOCAB_KEY = "readalong:vocab";
 function loadVocab() {
   try { return JSON.parse(localStorage.getItem(VOCAB_KEY) || "[]"); }
@@ -1909,9 +1916,8 @@ function gotoPage(page) {
   if (queue.preload && currentPage + 1 < pages.length)
     queue.preload(firstIndexOfPage(pages, currentPage + 1)).catch(() => {});
 }
-$("prev-page").onclick = () => gotoPage(currentPage - 1);
-$("next-page").onclick = () => gotoPage(currentPage + 1);
 $("back").onclick = () => {
+  hideDefinition();
   queue.stop();
   document.body.classList.remove("reading");
   window.scrollTo(0, 0);
@@ -1956,13 +1962,6 @@ $("save-endpoint").onclick = () => {
 $("list-books").onclick = listBooks;
 document.querySelector("details.settings")
   .addEventListener("toggle", updateDiag);
-$("mode-toggle").onclick = () => {
-  continuous = !continuous;
-  logEvent("view mode: " + (continuous ? "continuous (Speak Screen / Listen to Page)" : "paged"));
-  renderPage();
-  const el = $("utt-" + Math.max(0, queue.index));
-  if (el) el.scrollIntoView({ block: "start" });
-};
 $("copy-diag").onclick = async () => {
   const text = $("diag").textContent + "\n--- event log ---\n" +
     eventLog.join("\n");
