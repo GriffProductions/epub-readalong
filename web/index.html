@@ -81,6 +81,18 @@ body.reading header{display:none}
 #page p.heading{font-weight:700;font-size:1.12em;text-align:center;margin:1.2em 0 .8em}
 .utt{border-radius:.3em;padding:.04em .02em;cursor:pointer}
 .utt.current{background:var(--hl);box-shadow:0 0 0 3px var(--hl)}
+.w{border-radius:.25em}
+.w:active,.w.sel{background:var(--hl);box-shadow:0 0 0 2px var(--hl)}
+#defcard{display:none;position:fixed;left:12px;right:12px;z-index:11;
+  bottom:calc(96px + env(safe-area-inset-bottom));max-width:696px;margin:0 auto;
+  background:var(--surface);border:1px solid var(--line);border-radius:16px;
+  box-shadow:var(--shadow);padding:12px 16px}
+#defcard.open{display:block}
+#def-word{font-family:Georgia,serif;font-size:1.25rem;font-weight:700}
+#def-pos{color:var(--muted);font-style:italic;font-size:.9rem;margin-left:8px}
+#def-text{margin:4px 0 0;font-size:1.02rem;line-height:1.45}
+#def-close{float:right;width:40px;height:40px;border-radius:50%;
+  border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 #pagebar{display:flex;align-items:center;justify-content:space-between;
   gap:10px;margin-top:10px}
 #pagebar button{min-width:88px;min-height:48px;border-radius:14px;
@@ -179,6 +191,11 @@ body.reading header{display:none}
   </section>
 </main>
 
+<div id="defcard" role="dialog" aria-label="Word definition">
+  <button id="def-close" aria-label="Close definition">✕</button>
+  <span id="def-word"></span><span id="def-pos"></span>
+  <p id="def-text"></p>
+</div>
 <div id="player" aria-hidden="true">
 <!-- ONE persistent audio element for every utterance: iOS unlocks
      playback per-element inside a user gesture; a fresh/detached
@@ -853,13 +870,54 @@ class PregenPlayer {
     else this.preload(i).then(place).catch(() => {});
   }
 }
+
+// ---------- tap-a-word definitions ----------
+// Word spans inside each sentence: tap a word -> concise Wiktionary
+// gloss; tap elsewhere in the sentence -> play from there (same
+// split Griff approved in the music player lyrics, 2026-12-25).
+function splitWords(text) {
+  // Alternating word / separator tokens, lossless join.
+  return String(text).split(/(\s+)/).filter(t => t !== "");
+}
+function cleanWord(raw) {
+  return String(raw)
+    .replace(/^[^\p{L}\p{N}'’-]+|[^\p{L}\p{N}'’-]+$/gu, "")
+    .replace(/’/g, "'");
+}
+const LANG_CODES = { en:"en", fr:"fr", es:"es", pt:"pt", it:"it",
+  de:"de", ru:"ru", english:"en", french:"fr", spanish:"es",
+  portuguese:"pt", italian:"it", german:"de", russian:"ru" };
+function langCode(raw) {
+  if (!raw) return "en";
+  const k = String(raw).trim().toLowerCase().split(/[-_]/)[0];
+  return LANG_CODES[k] || "en";
+}
+// Parse en.wiktionary definition API payload for one language.
+// Returns {pos, text, formOf}: formOf set when the only gloss is
+// an inflected-form pointer ("plural of wolk") so caller can
+// follow through to the base word once.
+function parseDefinition(data, code) {
+  if (!data || typeof data !== "object") return { pos: "", text: "", formOf: "" };
+  let groups = (code && data[code]) || null;
+  if (!groups) { const ks = Object.keys(data); groups = ks.length ? data[ks[0]] : []; }
+  const defs = [];
+  for (const g of groups)
+    for (const df of (g.definitions || []).slice(0, 2)) {
+      const t = String(df.definition || "").replace(/<[^>]+>/g, "").trim();
+      if (t && !defs.includes(t)) defs.push(t);
+    }
+  const text = defs.slice(0, 3).join(" · ");
+  const m = text.match(/^(?:plural|past tense|past participle|present participle|third-person singular[^·]*|comparative|superlative|inflection) of ([^\s·]+)/i);
+  return { pos: groups.length ? (groups[0].partOfSpeech || "") : "",
+           text, formOf: m ? cleanWord(m[1]) : "" };
+}
 /*CORE-END*/
 </script>
 
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-19g smooth-flow";
+const BUILD = "2026-12-25h tap-word definitions";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -975,13 +1033,15 @@ async function parseEpub(buf) {
     }
   }
   if (!utterances.length) throw new Error("no readable text found in this EPUB");
-  return { title: meta("title"), author: meta("creator"), utterances };
+  return { title: meta("title"), author: meta("creator"),
+    language: langCode(meta("language")), utterances };
 }
 
 // ---------- reader state ----------
 let utterances = [], pages = [], currentPage = 0;
 let continuous = false; // all-text article view for Speak Screen
 let bookTitle = "", bookAuthor = "", bookName = "", bookBytes = null;
+let bookLang = "en";
 let fontScale = 1;
 try { fontScale = parseFloat(localStorage.getItem("readalong:font") || "1") || 1; } catch {}
 
@@ -1017,7 +1077,17 @@ function renderPage() {
     const span = document.createElement("span");
     span.className = "utt" + (i === queue.index && queue.state !== "idle" ? " current" : "");
     span.id = "utt-" + i;
-    span.textContent = u.text + " ";
+    for (const tok of splitWords(u.text)) {
+      if (/^\s+$/.test(tok) || !cleanWord(tok)) {
+        span.appendChild(document.createTextNode(tok));
+      } else {
+        const w = document.createElement("span");
+        w.className = "w"; w.textContent = tok;
+        w.onclick = (ev) => { ev.stopPropagation(); showDefinition(tok, w); };
+        span.appendChild(w);
+      }
+    }
+    span.appendChild(document.createTextNode(" "));
     span.onclick = () => queue.playFrom(i);
     p.appendChild(span);
   }
@@ -1042,6 +1112,7 @@ async function openBook(buf, name, progress) {
   utterances = parsed.utterances;
   bookTitle = parsed.title || name.replace(/\.epub$/i, "");
   bookAuthor = parsed.author;
+  bookLang = parsed.language || "en";
   bookName = name || "";
   bookBytes = buf;
   queue.setItems(utterances);
@@ -1395,6 +1466,54 @@ function saveProgress(i, force) {
 window.addEventListener("pagehide", () => {
   if (queue.index >= 0) saveProgress(queue.index, true);
 });
+
+
+// ---------- tap-a-word definition card ----------
+// Client-side Wiktionary fetch (CORS-open; same route verified in
+// the music player). Audio keeps playing; card overlays above the
+// player and never steals the sentence tap (word tap stops
+// propagation, rest of sentence still seeks/plays).
+const defCache = new Map();
+async function fetchDefinition(word, code, depth) {
+  const key = code + ":" + word.toLowerCase();
+  if (defCache.has(key)) return defCache.get(key);
+  const res = await fetch("https://en.wiktionary.org/api/rest_v1/page/definition/" +
+    encodeURIComponent(word.toLowerCase()));
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  let r = parseDefinition(await res.json(), code);
+  if (r.formOf && !depth && r.formOf.toLowerCase() !== word.toLowerCase()) {
+    try {
+      const base = await fetchDefinition(r.formOf, code, 1);
+      if (base.text) r = { pos: r.pos, text: r.text + " — " + base.text, formOf: "" };
+    } catch {}
+  }
+  defCache.set(key, r);
+  return r;
+}
+async function showDefinition(raw, el) {
+  const word = cleanWord(raw);
+  if (!word) return;
+  document.querySelectorAll(".w.sel").forEach(x => x.classList.remove("sel"));
+  if (el) el.classList.add("sel");
+  $("def-word").textContent = word;
+  $("def-pos").textContent = "";
+  $("def-text").textContent = "Looking up…";
+  $("defcard").classList.add("open");
+  try {
+    const r = await fetchDefinition(word, bookLang, 0);
+    if ($("def-word").textContent !== word) return; // newer tap won
+    $("def-pos").textContent = r.pos || "";
+    $("def-text").textContent = r.text ||
+      "No definition found for this form.";
+    logEvent("define " + word + " (" + bookLang + "): " +
+      (r.text ? r.text.slice(0, 60) : "none"));
+  } catch (err) {
+    if ($("def-word").textContent !== word) return;
+    $("def-text").textContent = "Lookup failed (" + err.message +
+      ") — tap the word again.";
+  }
+}
+$("def-close").onclick = () => $("defcard").classList.remove("open");
 
 // ---------- Drive shelf ----------
 const ENDPOINT_KEY = "readalong:driveEndpoint";

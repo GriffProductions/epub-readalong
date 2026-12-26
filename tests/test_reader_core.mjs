@@ -5,8 +5,8 @@ import assert from "node:assert";
 
 const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 const core = html.split("/*CORE-START*/")[1].split("/*CORE-END*/")[0];
-const { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85 } =
-  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85 };")();
+const { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85, splitWords, cleanWord, langCode, parseDefinition } =
+  new Function(core + "; return { segmentText, splitLong, paginate, SpeechQueue, AudioEngine, PregenPlayer, ttsUrl, TTS_SOURCES, firstIndexOfPage, decodeA85, splitWords, cleanWord, langCode, parseDefinition };")();
 
 // --- segmentation: the old bug merged a whole chapter into one utterance
 const chapter = "Down the Rabbit-Hole Alice was beginning to get very tired " +
@@ -143,7 +143,7 @@ for (const line of html.split("\n")) {
 }
 assert.ok(!html.includes("Speech not available"), "no no-speech dead end");
 assert.ok(html.includes("audio voice"), "audio-voice fallback wired");
-assert.ok(html.includes("2026-12-19g smooth-flow"), "build marker present");
+assert.ok(html.includes("2026-12-25h tap-word definitions"), "build marker present");
 assert.ok(html.includes('id="test-audio"') && html.includes('id="eventlog"'), "audio test + event log present");
 assert.ok(html.includes('<article id="page-card"'), "semantic article for Speak Screen");
 assert.equal(TTS_SOURCES.length, 3, "three-source fallback chain");
@@ -491,3 +491,30 @@ function fakeAudioFactory() {
   assert.deepEqual([...decodeA85("9jqo^")], [77, 97, 110, 32], "a85 known vector");
 }
 console.log("reader core: all tests pass");
+
+// --- tap-a-word definitions
+assert.deepEqual(splitWords("Down the  Rabbit-Hole!").join(""), "Down the  Rabbit-Hole!", "splitWords lossless");
+assert.equal(cleanWord("“curiouser,”"), "curiouser");
+assert.equal(cleanWord("don't"), "don't");
+assert.equal(cleanWord("—"), "");
+assert.equal(langCode("en-US"), "en");
+assert.equal(langCode("fr"), "fr");
+assert.equal(langCode(""), "en");
+assert.equal(langCode("xx"), "en");
+{
+  const payload = { en: [{ partOfSpeech: "Noun", definitions: [
+    { definition: "a <a href=\"/wiki/hole\">hole</a> made by a rabbit" },
+    { definition: "a confusing situation" } ] }] };
+  const r = parseDefinition(payload, "en");
+  assert.equal(r.pos, "Noun");
+  assert.equal(r.text, "a hole made by a rabbit · a confusing situation");
+  assert.equal(r.formOf, "");
+  const form = parseDefinition({ de: [{ partOfSpeech: "Noun",
+    definitions: [{ definition: "plural of <a>wolk</a>" }] }] }, "de");
+  assert.equal(form.formOf, "wolk", "inflected form detected for follow-through");
+  assert.deepEqual(parseDefinition(null, "en"), { pos: "", text: "", formOf: "" });
+  assert.deepEqual(parseDefinition({}, "en"), { pos: "", text: "", formOf: "" });
+  // language fallback: payload without requested code uses first group
+  assert.equal(parseDefinition(payload, "fr").pos, "Noun");
+}
+console.log("tap-word definition tests pass");
