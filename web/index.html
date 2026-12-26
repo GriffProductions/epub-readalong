@@ -1144,7 +1144,7 @@ $fs("tts-audio").addEventListener("playing", showChrome);
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-26a playback+fullscreen fix";
+const BUILD = "2026-12-26b def-pause + playback fix";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -1727,9 +1727,16 @@ async function fetchDefinition(word, code, depth) {
   defCache.set(key, r);
   return r;
 }
+let defPausedPlayback = false;
 async function showDefinition(raw, el) {
   const word = cleanWord(raw);
   if (!word) return;
+  // Pause audio while definition is up; resume on dismiss only
+  // if it was playing (manual pause during popup cancels resume).
+  if (queue.state === "playing" && !defPausedPlayback) {
+    defPausedPlayback = true;
+    queue.pause();
+  }
   document.querySelectorAll(".w.sel").forEach(x => x.classList.remove("sel"));
   if (el) el.classList.add("sel");
   $("def-word").textContent = word;
@@ -1760,7 +1767,12 @@ async function showDefinition(raw, el) {
 }
 let defTimer = null;
 function hideDefinition() {
+  const wasOpen = $("defcard").classList.contains("open");
   $("defcard").classList.remove("open");
+  if (wasOpen && defPausedPlayback) {
+    defPausedPlayback = false;
+    if (queue.state === "paused") queue.resume();
+  }
   document.querySelectorAll(".w.sel").forEach(x => x.classList.remove("sel"));
   if (defTimer) { clearTimeout(defTimer); defTimer = null; }
 }
@@ -1926,6 +1938,7 @@ async function openFromDrive(book) {
 // ---------- wiring ----------
 $("play").onclick = () => {
   if (!utterances.length) return;
+  defPausedPlayback = false; // manual control wins over def-resume
   if (queue.state === "idle") {
     const firstOnPage = (pages[currentPage] || [0])[0];
     queue.playFrom(Math.max(firstOnPage, queue.index >= 0 &&
