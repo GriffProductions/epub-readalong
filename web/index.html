@@ -16,10 +16,13 @@
   --shadow:0 12px 32px rgba(84,58,24,.13);--radius:18px;--player-h:112px;
 }
 @media (prefers-color-scheme:dark){
-  :root{--bg:#161210;--surface:#221b16;--ink:#eee2cf;--muted:#aa987f;
-    --accent:#d99e57;--accent-ink:#241708;--line:#3b2f23;--hl:#5c441c;
-    --shadow:0 12px 32px rgba(0,0,0,.5)}
+  :root:not([data-theme="light"]){--bg:#000;--surface:#111;--ink:#fff;--muted:#b8b8b8;
+    --accent:#e8b45a;--accent-ink:#000;--line:#333;--hl:#5c441c;
+    --shadow:0 12px 32px rgba(0,0,0,.6)}
 }
+:root[data-theme="dark"]{--bg:#000;--surface:#111;--ink:#fff;--muted:#b8b8b8;
+  --accent:#e8b45a;--accent-ink:#000;--line:#333;--hl:#5c441c;
+  --shadow:0 12px 32px rgba(0,0,0,.6)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;overflow-x:hidden}
 /* Griff rule: nothing covers the text. The fixed player reserves
@@ -90,7 +93,9 @@ body.reading header{display:none}
 #page p.heading{font-weight:700;font-size:1.12em;text-align:center;margin:1.2em 0 .8em}
 .utt{border-radius:.3em;padding:.04em .02em;cursor:pointer;
   scroll-margin-bottom:calc(var(--player-h) + 20px);scroll-margin-top:16px}
-.utt.current{background:var(--hl);box-shadow:0 0 0 3px var(--hl)}
+.utt.current{background:var(--hl);border-radius:.35em;
+  -webkit-box-decoration-break:clone;box-decoration-break:clone;
+  padding:.06em .18em;margin:0 -.16em}
 .w{border-radius:.25em}
 .w:active,.w.sel{background:var(--hl);box-shadow:0 0 0 2px var(--hl)}
 #defcard{display:none;position:fixed;left:8px;right:8px;z-index:40;
@@ -102,6 +107,10 @@ body.reading header{display:none}
 #def-word{font-family:Georgia,serif;font-size:1.25rem;font-weight:700}
 #def-pos{color:#b9b9d6;font-style:italic;font-size:.9rem;margin-left:8px}
 #def-text{margin:4px 0 0;font-size:1.02rem;line-height:1.45}
+#def-syn-btn{margin-top:8px;min-height:36px;padding:6px 14px;border-radius:99px;
+  border:1px solid #6a5cff;background:transparent;color:#cfc8ff;font-size:.9rem}
+#def-syn{margin:6px 0 0;font-size:.98rem;line-height:1.45;color:#e8e4ff}
+#def-syn:empty{display:none}
 #def-close{float:right;width:40px;height:40px;border-radius:50%;
   border:1px solid #6a5cff;background:#2b2b3d;color:#f4f4fa}
 #page-label{color:var(--muted);font-size:.92rem;text-align:center}
@@ -235,6 +244,7 @@ body.immersive.chrome-hidden #defcard{bottom:calc(16px + env(safe-area-inset-bot
         </label>
       </div>
       <div class="row">
+        <button id="theme-toggle">Dark mode</button>
         <button id="test-audio">Test audio</button>
         <button id="copy-diag">Copy diagnostics</button>
         <button id="copy-vocab">Copy vocab (0)</button>
@@ -262,6 +272,8 @@ body.immersive.chrome-hidden #defcard{bottom:calc(16px + env(safe-area-inset-bot
   <button id="def-close" aria-label="Close definition">✕</button>
   <span id="def-word"></span><span id="def-pos"></span>
   <p id="def-text"></p>
+  <button id="def-syn-btn">Synonyms</button>
+  <p id="def-syn"></p>
 </div>
 <div id="player" aria-hidden="true">
 <!-- ONE persistent audio element for every utterance: iOS unlocks
@@ -1172,9 +1184,39 @@ document.addEventListener("fullscreenchange", () => {
     document.body.classList.remove("immersive", "chrome-hidden");
   }
 });
-/* any tap brings controls back (word/sentence taps still work) */
-document.addEventListener("pointerdown", () => {
-  if (document.body.classList.contains("immersive")) showChrome();
+/* First tap does BOTH: wake the bar AND deliver the word/sentence
+   tap. Revealing reflows text, so the natural click can miss;
+   capture the tapped element on pointerdown and dispatch its
+   click on pointerup, suppressing the natural click if it lands. */
+let wakeTapEl = null, suppressClickEl = null, suppressUntil = 0;
+document.addEventListener("pointerdown", (ev) => {
+  if (!document.body.classList.contains("immersive")) return;
+  const word = ev.target.closest(".w");
+  const sent = word ? null : ev.target.closest(".utt");
+  if (word || sent) {
+    if (document.body.classList.contains("chrome-hidden")) {
+      wakeTapEl = word || sent;
+      showChrome();
+    }
+    return;
+  }
+  if (ev.target.closest("#defcard,button,input,select,a")) return;
+  const edge = ev.clientY > window.innerHeight - 28;
+  if (edge || ev.target.closest("#player")) showChrome();
+}, true);
+document.addEventListener("pointerup", () => {
+  if (!wakeTapEl) return;
+  const el = wakeTapEl; wakeTapEl = null;
+  suppressClickEl = el; suppressUntil = Date.now() + 400;
+  el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+}, true);
+document.addEventListener("click", (ev) => {
+  if (suppressClickEl && Date.now() < suppressUntil &&
+      ev.target === suppressClickEl && !ev.isTrusted === false) {
+    // natural click after our dispatched one: swallow the duplicate
+    if (ev.detail !== 0) { ev.stopPropagation(); ev.preventDefault(); }
+  }
+  if (Date.now() >= suppressUntil) suppressClickEl = null;
 }, true);
 $fs("tts-audio").addEventListener("pause", showChrome);
 $fs("tts-audio").addEventListener("playing", showChrome);
@@ -1183,7 +1225,7 @@ $fs("tts-audio").addEventListener("playing", showChrome);
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-27c pregen-primary";
+const BUILD = "2026-12-29 all36";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -1215,8 +1257,12 @@ function ensureClearOfPlayer(el) {
   const r = el.getBoundingClientRect();
   if (r.height > limit - 8) { // sentence taller than clear area: align top
     if (Math.abs(r.top - 8) > 2) window.scrollBy(0, r.top - 8);
-  } else if (r.bottom > limit) window.scrollBy(0, r.bottom - limit);
-  else if (r.top < 8) window.scrollBy(0, r.top - 8);
+  } else if (r.bottom > limit * 0.65) {
+    // Early scroll: keep upcoming lines visible below the current
+    // sentence — once it passes ~65% of the clear area, shift it
+    // back to ~45%, preserving a chunk of text above the bar.
+    window.scrollBy(0, r.bottom - limit * 0.45);
+  } else if (r.top < 8) window.scrollBy(0, r.top - 8);
 }
 window.__ensureClearOfPlayer = ensureClearOfPlayer;
 window.addEventListener("load", playerHeight);
@@ -1343,20 +1389,18 @@ try { fontScale = parseFloat(localStorage.getItem("readalong:font") || "1") || 1
 
 function charsPerPage() {
   const page = $("page");
-  const fontPx = 19 * fontScale;
-  const width = Math.min(page.clientWidth || 340, 640);
-  const charsPerLine = Math.max(24, Math.floor(width / (fontPx * 0.47)));
-  // Page must fit in the clear area above the player bar: viewport
-  // minus bar minus title/card chrome. No floor that overflows
-  // landscape — fewer lines per page instead of text under the bar.
+  const fontPx = 19.04 * fontScale; // 1.19rem at 16px root
+  const width = page.clientWidth || 340; // measured, no widescreen cap
+  const charsPerLine = Math.max(24, Math.floor(width / (fontPx * 0.46)));
   const card = $("page-card");
   const immersive = document.body.classList.contains("immersive");
   let cardTop = immersive ? 0 : (window.innerWidth > window.innerHeight ? 72 : 118);
   if (card && card.offsetParent !== null)
-    cardTop = Math.max(0, card.getBoundingClientRect().top + window.scrollY);
-  const usableH = window.innerHeight - playerHeight() - cardTop - 58;
+    cardTop = Math.max(0, Math.min(card.getBoundingClientRect().top, 160));
+  // Fill the clear area above the banner, small buffer only.
+  const usableH = window.innerHeight - playerHeight() - cardTop - 24;
   const lines = Math.max(4, Math.floor(usableH / (fontPx * 1.72)));
-  return Math.floor(charsPerLine * lines * 0.93); // wrap/paragraph slack
+  return Math.floor(charsPerLine * lines * 0.97);
 }
 function repaginate(keepUtterance) {
   pages = paginate(utterances, charsPerPage());
@@ -1392,7 +1436,7 @@ function renderPage() {
       }
     }
     span.appendChild(document.createTextNode(" "));
-    span.onclick = () => queue.playFrom(i);
+    span.onclick = async () => { if (pregenPending) { setStatus("Loading book audio…", "playing"); await pregenPending.catch(() => {}); pregenPending = null; } queue.playFrom(i); };
     p.appendChild(span);
   }
   const first = utterances[idxs[0]];
@@ -1433,7 +1477,7 @@ async function openBook(buf, name, progress) {
   repaginate(resumeAt); // re-measure now the reader (and bar) are laid out
   renderPage();
   setStatus(pages.length + " pages · " + engineName + " · tap ▶ to listen, or tap any sentence");
-  tryPregen(); // swap in pre-generated chapter audio if this book has it
+  pregenPending = tryPregen(); // swap in pre-generated chapter audio if this book has it
   await cachePut({ id: CURRENT, title: bookTitle, name: bookName,
     bytes: buf, progress: progress || null, savedAt: Date.now() });
 }
@@ -1457,6 +1501,7 @@ const speechOK = !!(synth && UtteranceCtor);
 // hot loops (parsing is one-shot), media playback unaffected.
 let engineName = "audio voice"; // pregen primary; streaming audio fallback; device voice never primary
 let pregenActive = false, pregenInfo = "none";
+let pregenPending = null; // Promise while tryPregen runs; play is gated on it
 const audioEngine = new AudioEngine({
   audio: $("tts-audio"), // persistent DOM element: iOS unlock lives here
   createAudio: () => new Audio(), // prefetch cache-warmer only, never played
@@ -1608,6 +1653,7 @@ let queue = new SpeechQueue({
     if (audioEngine && !pregenActive && utterances[i + 2]) audioEngine.prefetch(utterances[i + 2].text);
   },
   onState: (state, index) => {
+    updateMediaSession();
     const btn = $("play");
     btn.textContent = state === "playing" ? "⏸" : "▶";
     btn.classList.toggle("playing", state === "playing");
@@ -1676,6 +1722,30 @@ const PREGEN_BOOKS = {
   "carmen": "audio/carmen/",
   "azul obras completas vol iv": "audio/azul/",
   "iracema com uma noticia biographica do auctor": "audio/iracema/",
+  "the strange case of dr jekyll and mr hyde": "audio/jekyll-hyde/",
+  "a christmas carol in prose being a ghost story of christmas": "audio/christmas-carol/",
+  "die leiden des jungen werther band 1": "audio/werther-band1/",
+  "die leiden des jungen werther band 2": "audio/werther-band2/",
+  "капитанская дочка": "audio/kapitanskaya-dochka/",
+  "candide ou l optimisme": "audio/candide/",
+  "der schimmelreiter": "audio/schimmelreiter/",
+  "le avventure di pinocchio storia di un burattino": "audio/pinocchio/",
+  "le horla": "audio/le-horla/",
+  "eh la vita novelle": "audio/eh-la-vita/",
+  "lettres de mon moulin": "audio/lettres-de-mon-moulin/",
+  "amor de perdição memorias d uma familia": "audio/amor-de-perdicao/",
+  "cuentos de amor de locura y de muerte": "audio/cuentos-quiroga/",
+  "marianela": "audio/marianela/",
+  "papeis avulsos": "audio/papeis-avulsos/",
+  "el sombrero de tres picos historia verdadera de un sucedido que anda en romances escrita ahora tal y como pasó": "audio/sombrero/",
+  "il mistero del poeta": "audio/mistero-del-poeta/",
+  "dom casmurro": "audio/dom-casmurro/",
+  "frankenstein or the modern prometheus": "audio/frankenstein/",
+  "o cortiço": "audio/o-cortico/",
+  "ricordi d infanzia e di scuola seguìti da bambole e marionette gente minima piccoli studenti adolescenti due di spade e due di cuori": "audio/ricordi/",
+  "nachtstücke": "audio/nachtstuecke/",
+  "fedele ed altri racconti": "audio/fedele/",
+  "the time machine": "audio/time-machine/",
 };
 const pregenUrls = new Map(); // segment file -> blob URL
 async function sha16(text) {
@@ -1749,6 +1819,7 @@ async function tryPregen() {
       onEvent: speechQueue.onEvent,
       onLog: logEvent,
     });
+    if (speechQueue.state === "playing" || speechQueue.state === "paused") speechQueue.stop();
     player.setItems(utterances);
     player.index = queue.index;
     queue = player;
@@ -1763,6 +1834,7 @@ async function tryPregen() {
     player.preload(Math.max(0, player.index)).catch(() => {});
   } catch (err) {
     pregenInfo = "unavailable (" + err.message + ") — streaming fallback";
+    setStatus("Book audio unavailable: " + err.message + " — streaming voice", "error");
     logEvent("pregen " + pregenInfo);
   }
   updateDiag();
@@ -1773,9 +1845,34 @@ setInterval(() => {
     try { synth.resume(); } catch {}
   }
 }, 8000);
+// Lock-screen / background: MediaSession metadata + handlers so
+// playback continues with screen off (best-effort: iOS Safari may
+// still suspend background audio). Never pause on hidden.
+function updateMediaSession() {
+  try {
+    if (!("mediaSession" in navigator)) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: bookTitle || "Readalong", artist: bookAuthor || "",
+      album: "Readalong" });
+    navigator.mediaSession.playbackState =
+      queue.state === "playing" ? "playing" :
+      queue.state === "paused" ? "paused" : "none";
+    const q = () => queueRef || queue;
+    navigator.mediaSession.setActionHandler("play", () => {
+      if (q().state === "paused") q().resume();
+      else q().playFrom(Math.max(0, q().index)); });
+    navigator.mediaSession.setActionHandler("pause", () => q().pause());
+    navigator.mediaSession.setActionHandler("nexttrack", () =>
+      q().playFrom(Math.min(utterances.length - 1, q().index + 1)));
+    navigator.mediaSession.setActionHandler("previoustrack", () =>
+      q().playFrom(Math.max(0, q().index - 1)));
+  } catch {}
+}
 document.addEventListener("visibilitychange", () => {
+  // Screen off/lock: keep playing. Wake lock only while visible.
   if (document.visibilityState === "visible" && queue.state === "playing")
     acquireWakeLock();
+  updateMediaSession();
 });
 
 let lastCacheSave = 0;
@@ -1820,6 +1917,29 @@ async function fetchDefinition(word, code, depth) {
   return r;
 }
 let defPausedPlayback = false;
+async function fetchSynonyms(word, code) {
+  const url = "https://en.wiktionary.org/w/api.php?action=parse&page=" +
+    encodeURIComponent(word.toLowerCase()) +
+    "&prop=wikitext&format=json&origin=*";
+  const res = await fetch(url);
+  if (!res.ok) return [];
+  const data = await res.json();
+  const wt = data && data.parse && data.parse.wikitext &&
+    data.parse.wikitext["*"] || "";
+  const out = [];
+  const re = /\{\{(?:syn|synonyms)\|([^}]+)\}\}/g;
+  let m;
+  while ((m = re.exec(wt))) {
+    const parts = m[1].split("|").map(x => x.trim());
+    if (parts[0] !== code) continue;
+    for (const part of parts.slice(1)) {
+      if (!part || part.includes("=")) continue;
+      const w = part.replace(/\[\[|\]\]/g, "").split("#")[0].trim();
+      if (w && !out.includes(w)) out.push(w);
+    }
+  }
+  return out.slice(0, 24);
+}
 async function showDefinition(raw, el) {
   const word = cleanWord(raw);
   if (!word) return;
@@ -1833,7 +1953,7 @@ async function showDefinition(raw, el) {
   if (el) el.classList.add("sel");
   $("def-word").textContent = word;
   $("def-pos").textContent = "";
-  $("def-text").textContent = "Looking up…";
+  $("def-text").textContent = "Looking up…"; $("def-syn").textContent = "";
   // Place card opposite the tapped word's screen half so it covers
   // the text he is NOT reading; raised clear of the player controls.
   const card = $("defcard");
@@ -1879,6 +1999,17 @@ function hideDefinition() {
   if (defTimer) { clearTimeout(defTimer); defTimer = null; }
 }
 $("def-close").onclick = hideDefinition;
+$("def-syn-btn").onclick = async () => {
+  const word = $("def-word").textContent;
+  const box = $("def-syn");
+  box.textContent = "Loading synonyms…";
+  try {
+    const syns = await fetchSynonyms(cleanWord(word) || word, bookLang);
+    if ($("def-word").textContent !== word) return;
+    box.textContent = syns.length ? syns.join(" · ")
+      : "No synonyms listed for this word.";
+  } catch { box.textContent = "Synonyms unavailable."; }
+};
 document.addEventListener("click", ev => {
   const card = $("defcard");
   if (card.classList.contains("open") && !card.contains(ev.target) &&
@@ -1923,7 +2054,7 @@ refreshVocabBtn();
 // as audio segments); decoded here and opened through parseEpub, so
 // front-matter trimming + definitions apply. Audio badge only where
 // a manifest actually exists; others read now, audio generating.
-const CLASSICS = [{"file": "fr-candide-voltaire.epub.a85", "display": "Candide", "author": "Voltaire", "lang": "fr", "audio": false}, {"file": "fr-carmen-merimee.epub.a85", "display": "Carmen", "author": "Prosper Mérimée", "lang": "fr", "audio": true}, {"file": "fr-le-horla-maupassant.epub.a85", "display": "Le Horla", "author": "Guy de Maupassant", "lang": "fr", "audio": false}, {"file": "fr-lettres-de-mon-moulin-daudet.epub.a85", "display": "Lettres de mon moulin", "author": "Alphonse Daudet", "lang": "fr", "audio": false}, {"file": "fr-un-coeur-simple-flaubert.epub.a85", "display": "Un coeur simple", "author": "Gustave Flaubert", "lang": "fr", "audio": true}, {"file": "es-azul-dario.epub.a85", "display": "Azul…", "author": "Rubén Darío", "lang": "es", "audio": true}, {"file": "es-cuentos-quiroga.epub.a85", "display": "Cuentos de Amor de Locura y de Muerte", "author": "Horacio Quiroga", "lang": "es", "audio": false}, {"file": "es-sombrero-de-tres-picos-alarcon.epub.a85", "display": "El sombrero de tres picos", "author": "Pedro Antonio de Alarcón", "lang": "es", "audio": false}, {"file": "es-lazarillo.epub.a85", "display": "Lazarillo de Tormes", "author": "Anonymous", "lang": "es", "audio": true}, {"file": "es-marianela-galdos.epub.a85", "display": "Marianela", "author": "Benito Pérez Galdós", "lang": "es", "audio": false}, {"file": "it-eh-la-vita-capuana.epub.a85", "display": "Eh! la vita....: Novelle", "author": "Luigi Capuana", "lang": "it", "audio": false}, {"file": "it-fedele-fogazzaro.epub.a85", "display": "Fedele ed altri racconti", "author": "Antonio Fogazzaro", "lang": "it", "audio": false}, {"file": "it-mistero-del-poeta-fogazzaro.epub.a85", "display": "Il mistero del poeta", "author": "Antonio Fogazzaro", "lang": "it", "audio": false}, {"file": "it-pinocchio-collodi.epub.a85", "display": "Pinocchio", "author": "Carlo Collodi", "lang": "it", "audio": false}, {"file": "it-ricordi-deamicis.epub.a85", "display": "Ricordi d'infanzia e di scuola", "author": "Edmondo De Amicis", "lang": "it", "audio": false}, {"file": "pt-amor-de-perdicao-camilo.epub.a85", "display": "Amor de Perdição", "author": "Camilo Castelo Branco", "lang": "pt", "audio": false}, {"file": "pt-dom-casmurro-machado.epub.a85", "display": "Dom Casmurro", "author": "Machado de Assis", "lang": "pt", "audio": false}, {"file": "pt-iracema-alencar.epub.a85", "display": "Iracema", "author": "José Martiniano de Alencar", "lang": "pt", "audio": true}, {"file": "pt-o-cortico-azevedo.epub.a85", "display": "O Cortiço", "author": "Aluísio Azevedo", "lang": "pt", "audio": false}, {"file": "pt-papeis-avulsos-machado.epub.a85", "display": "Papeis Avulsos", "author": "Machado de Assis", "lang": "pt", "audio": false}, {"file": "de-schimmelreiter-storm.epub.a85", "display": "Der Schimmelreiter", "author": "Theodor Storm", "lang": "de", "audio": false}, {"file": "de-judenbuche-droste.epub.a85", "display": "Die Judenbuche", "author": "Annette von Droste-Hülshoff", "lang": "de", "audio": true}, {"file": "de-werther-band1-goethe.epub.a85", "display": "Die Leiden des jungen Werther — Band 1", "author": "Johann Wolfgang von Goethe", "lang": "de", "audio": false}, {"file": "de-werther-band2-goethe.epub.a85", "display": "Die Leiden des jungen Werther — Band 2", "author": "Johann Wolfgang von Goethe", "lang": "de", "audio": false}, {"file": "de-die-verwandlung-kafka.epub.a85", "display": "Die Verwandlung", "author": "Franz Kafka", "lang": "de", "audio": true}, {"file": "de-nachtstuecke-hoffmann.epub.a85", "display": "Nachtstücke", "author": "E. T. A. Hoffmann", "lang": "de", "audio": false}, {"file": "ru-belye-nochi-dostoevsky.epub.a85", "display": "Белые ночи", "author": "Ф. М. Достоевский", "lang": "ru", "audio": true}, {"file": "ru-kapitanskaya-dochka-pushkin.epub.a85", "display": "Капитанская дочка", "author": "Александр Сергеевич Пушкин", "lang": "ru", "audio": false}, {"file": "ru-povesti-belkina-pushkin.epub.a85", "display": "Повести Белкина", "author": "А. С. Пушкин", "lang": "ru", "audio": true}, {"file": "ru-smert-ivana-ilyicha-tolstoy.epub.a85", "display": "Смерть Ивана Ильича", "author": "Л. Н. Толстой", "lang": "ru", "audio": true}, {"file": "ru-shinel-gogol.epub.a85", "display": "Шинель", "author": "Н. В. Гоголь", "lang": "ru", "audio": true}, {"file": "en-christmas-carol-dickens.epub.a85", "display": "A Christmas Carol", "author": "Charles Dickens", "lang": "en", "audio": false}, {"file": "en-alice-carroll.epub.a85", "display": "Alice's Adventures in Wonderland", "author": "Lewis Carroll", "lang": "en", "audio": true}, {"file": "en-jekyll-hyde-stevenson.epub.a85", "display": "Dr. Jekyll and Mr. Hyde", "author": "Robert Louis Stevenson", "lang": "en", "audio": false}, {"file": "en-frankenstein-shelley.epub.a85", "display": "Frankenstein", "author": "Mary Wollstonecraft Shelley", "lang": "en", "audio": false}, {"file": "en-time-machine-wells.epub.a85", "display": "The Time Machine", "author": "H. G. Wells", "lang": "en", "audio": false}];
+const CLASSICS = [{"file": "fr-candide-voltaire.epub.a85", "display": "Candide", "author": "Voltaire", "lang": "fr", "audio": true}, {"file": "fr-carmen-merimee.epub.a85", "display": "Carmen", "author": "Prosper Mérimée", "lang": "fr", "audio": true}, {"file": "fr-le-horla-maupassant.epub.a85", "display": "Le Horla", "author": "Guy de Maupassant", "lang": "fr", "audio": true}, {"file": "fr-lettres-de-mon-moulin-daudet.epub.a85", "display": "Lettres de mon moulin", "author": "Alphonse Daudet", "lang": "fr", "audio": true}, {"file": "fr-un-coeur-simple-flaubert.epub.a85", "display": "Un coeur simple", "author": "Gustave Flaubert", "lang": "fr", "audio": true}, {"file": "es-azul-dario.epub.a85", "display": "Azul…", "author": "Rubén Darío", "lang": "es", "audio": true}, {"file": "es-cuentos-quiroga.epub.a85", "display": "Cuentos de Amor de Locura y de Muerte", "author": "Horacio Quiroga", "lang": "es", "audio": true}, {"file": "es-sombrero-de-tres-picos-alarcon.epub.a85", "display": "El sombrero de tres picos", "author": "Pedro Antonio de Alarcón", "lang": "es", "audio": true}, {"file": "es-lazarillo.epub.a85", "display": "Lazarillo de Tormes", "author": "Anonymous", "lang": "es", "audio": true}, {"file": "es-marianela-galdos.epub.a85", "display": "Marianela", "author": "Benito Pérez Galdós", "lang": "es", "audio": true}, {"file": "it-eh-la-vita-capuana.epub.a85", "display": "Eh! la vita....: Novelle", "author": "Luigi Capuana", "lang": "it", "audio": true}, {"file": "it-fedele-fogazzaro.epub.a85", "display": "Fedele ed altri racconti", "author": "Antonio Fogazzaro", "lang": "it", "audio": true}, {"file": "it-mistero-del-poeta-fogazzaro.epub.a85", "display": "Il mistero del poeta", "author": "Antonio Fogazzaro", "lang": "it", "audio": true}, {"file": "it-pinocchio-collodi.epub.a85", "display": "Pinocchio", "author": "Carlo Collodi", "lang": "it", "audio": true}, {"file": "it-ricordi-deamicis.epub.a85", "display": "Ricordi d'infanzia e di scuola", "author": "Edmondo De Amicis", "lang": "it", "audio": true}, {"file": "pt-amor-de-perdicao-camilo.epub.a85", "display": "Amor de Perdição", "author": "Camilo Castelo Branco", "lang": "pt", "audio": true}, {"file": "pt-dom-casmurro-machado.epub.a85", "display": "Dom Casmurro", "author": "Machado de Assis", "lang": "pt", "audio": true}, {"file": "pt-iracema-alencar.epub.a85", "display": "Iracema", "author": "José Martiniano de Alencar", "lang": "pt", "audio": true}, {"file": "pt-o-cortico-azevedo.epub.a85", "display": "O Cortiço", "author": "Aluísio Azevedo", "lang": "pt", "audio": true}, {"file": "pt-papeis-avulsos-machado.epub.a85", "display": "Papeis Avulsos", "author": "Machado de Assis", "lang": "pt", "audio": true}, {"file": "de-schimmelreiter-storm.epub.a85", "display": "Der Schimmelreiter", "author": "Theodor Storm", "lang": "de", "audio": true}, {"file": "de-judenbuche-droste.epub.a85", "display": "Die Judenbuche", "author": "Annette von Droste-Hülshoff", "lang": "de", "audio": true}, {"file": "de-werther-band1-goethe.epub.a85", "display": "Die Leiden des jungen Werther — Band 1", "author": "Johann Wolfgang von Goethe", "lang": "de", "audio": true}, {"file": "de-werther-band2-goethe.epub.a85", "display": "Die Leiden des jungen Werther — Band 2", "author": "Johann Wolfgang von Goethe", "lang": "de", "audio": true}, {"file": "de-die-verwandlung-kafka.epub.a85", "display": "Die Verwandlung", "author": "Franz Kafka", "lang": "de", "audio": true}, {"file": "de-nachtstuecke-hoffmann.epub.a85", "display": "Nachtstücke", "author": "E. T. A. Hoffmann", "lang": "de", "audio": true}, {"file": "ru-belye-nochi-dostoevsky.epub.a85", "display": "Белые ночи", "author": "Ф. М. Достоевский", "lang": "ru", "audio": true}, {"file": "ru-kapitanskaya-dochka-pushkin.epub.a85", "display": "Капитанская дочка", "author": "Александр Сергеевич Пушкин", "lang": "ru", "audio": true}, {"file": "ru-povesti-belkina-pushkin.epub.a85", "display": "Повести Белкина", "author": "А. С. Пушкин", "lang": "ru", "audio": true}, {"file": "ru-smert-ivana-ilyicha-tolstoy.epub.a85", "display": "Смерть Ивана Ильича", "author": "Л. Н. Толстой", "lang": "ru", "audio": true}, {"file": "ru-shinel-gogol.epub.a85", "display": "Шинель", "author": "Н. В. Гоголь", "lang": "ru", "audio": true}, {"file": "en-christmas-carol-dickens.epub.a85", "display": "A Christmas Carol", "author": "Charles Dickens", "lang": "en", "audio": true}, {"file": "en-alice-carroll.epub.a85", "display": "Alice's Adventures in Wonderland", "author": "Lewis Carroll", "lang": "en", "audio": true}, {"file": "en-jekyll-hyde-stevenson.epub.a85", "display": "Dr. Jekyll and Mr. Hyde", "author": "Robert Louis Stevenson", "lang": "en", "audio": true}, {"file": "en-frankenstein-shelley.epub.a85", "display": "Frankenstein", "author": "Mary Wollstonecraft Shelley", "lang": "en", "audio": true}, {"file": "en-time-machine-wells.epub.a85", "display": "The Time Machine", "author": "H. G. Wells", "lang": "en", "audio": true}];
 const LANG_NAMES = {fr:"Français",es:"Español",it:"Italiano",pt:"Português",de:"Deutsch",ru:"Русский",en:"English"};
 async function openClassic(c) {
   $("shelf-status").textContent = "Opening " + c.display + "…";
@@ -2038,8 +2169,15 @@ async function openFromDrive(book) {
 }
 
 // ---------- wiring ----------
-$("play").onclick = () => {
+$("play").onclick = async () => {
   if (!utterances.length) return;
+  if (pregenPending) {
+    // Prime/unlock element inside tap, then wait for pregen swap.
+    try { const a = $("tts-audio"); if (a.paused && !a.src) { a.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA="; const pp = a.play(); if (pp && pp.catch) pp.catch(() => {}); } } catch {}
+    setStatus("Loading book audio…", "playing");
+    await pregenPending.catch(() => {});
+    pregenPending = null;
+  }
   defPausedPlayback = false; // manual control wins over def-resume
   if (queue.state === "idle") {
     const firstOnPage = (pages[currentPage] || [0])[0];
@@ -2068,6 +2206,9 @@ function gotoPage(page) {
 $("back").onclick = () => {
   hideDefinition();
   queue.stop();
+  try { $("tts-audio").pause(); } catch {}
+  try { if ("mediaSession" in navigator)
+    navigator.mediaSession.playbackState = "none"; } catch {}
   document.body.classList.remove("reading");
   window.scrollTo(0, 0);
 };
@@ -2079,7 +2220,9 @@ $("rate").onchange = () => {
 function setFont(scale) {
   fontScale = Math.max(0.85, Math.min(1.45, scale));
   try { localStorage.setItem("readalong:font", String(fontScale)); } catch {}
-  if (utterances.length) { repaginate(queue.index); renderPage(); }
+  if (utterances.length) { repaginate(queue.index); renderPage();
+    const cur = document.querySelector(".utt.current");
+    if (cur) ensureClearOfPlayer(cur); }
 }
 $("font-dec").onclick = () => setFont(fontScale - 0.1);
 $("font-inc").onclick = () => setFont(fontScale + 0.1);
@@ -2196,8 +2339,27 @@ $("test-audio").onclick = async () => {
 };
 listBooks();
 
+(function(){
+  let stored=null; try{stored=localStorage.getItem("readalong:theme")}catch{}
+  if(stored) document.documentElement.dataset.theme=stored;
+  const btn=$("theme-toggle");
+  const isDark=()=>document.documentElement.dataset.theme==="dark"||
+    (!document.documentElement.dataset.theme&&
+     matchMedia("(prefers-color-scheme:dark)").matches);
+  const label=()=>{btn.textContent=isDark()?"Light mode":"Dark mode"};
+  label();
+  btn.onclick=()=>{const next=isDark()?"light":"dark";
+    document.documentElement.dataset.theme=next;
+    try{localStorage.setItem("readalong:theme",next)}catch{}
+    label();};
+})();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-  navigator.serviceWorker.register("sw.js").catch(() => {});
+  navigator.serviceWorker.register("sw.js?v=" + encodeURIComponent(BUILD)).catch(() => {});
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (swReloaded) return; swReloaded = true;
+    if (queue.state !== "playing") location.reload();
+  });
 }
 (async () => {
   const cached = await cacheGet();
