@@ -228,6 +228,7 @@ body.immersive.chrome-hidden #defcard{bottom:calc(16px + env(safe-area-inset-bot
     <p id="shelf-status">Loading your books…</p>
     <button id="resume" hidden></button>
     <h2 class="lang-head" style="margin-top:6px">Classics library</h2>
+    <div id="classics-count" style="font-size:.85rem;color:var(--muted);margin:2px 0 8px"></div>
     <div id="classics"></div>
     <h2 class="lang-head">Your Drive shelf</h2>
     <ul id="booklist"></ul>
@@ -1225,7 +1226,7 @@ $fs("tts-audio").addEventListener("playing", showChrome);
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const BUILD = "2026-12-29 all36";
+const BUILD = "2026-12-29 all36b";
 // Status lives in the fixed player (always visible at the tap point)
 // and mirrors into the reader page status line.
 function setStatus(m, kind) {
@@ -2098,6 +2099,7 @@ function renderClassics() {
   }
 }
 renderClassics();
+$("classics-count").textContent = CLASSICS.filter(c=>c.audio).length + "/" + CLASSICS.length + " audio ready · build " + BUILD;
 
 // ---------- Drive shelf ----------
 const ENDPOINT_KEY = "readalong:driveEndpoint";
@@ -2354,7 +2356,7 @@ listBooks();
     label();};
 })();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-  navigator.serviceWorker.register("sw.js?v=" + encodeURIComponent(BUILD)).catch(() => {});
+  navigator.serviceWorker.register("sw.js?v=" + encodeURIComponent(BUILD)).then(r=>r.update()).catch(() => {});
   let swReloaded = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (swReloaded) return; swReloaded = true;
